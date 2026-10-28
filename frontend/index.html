@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Busquify - Buscador de entidades</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.2.1/ol.css">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Busquify<span>Buscador de entidades</span></a>
+    <nav>
+      <a class="active" href="/">Búsqueda</a>
+      <a href="/load.html">Carga de datos</a>
+      <a href="/docs" target="_blank" rel="noopener">API</a>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <h1>Buscar entidades</h1>
+      <p class="hint">Filtra por nombre, ubicación o fuente de datos. Los resultados se muestran en el mapa; las ubicaciones que no traen coordenadas se buscan en OpenStreetMap.</p>
+      <form id="search-form" class="search-form">
+        <label>
+          Nombre
+          <input type="search" name="q" placeholder="Ej. Cruz Roja">
+        </label>
+        <div class="row">
+          <label>
+            Localidad
+            <input type="text" name="localidad" placeholder="Ej. Las Palmas">
+          </label>
+          <label>
+            Provincia
+            <input type="text" name="provincia" placeholder="Ej. Barcelona">
+          </label>
+        </div>
+        <div class="row">
+          <label>
+            Fuente
+            <select name="fuente">
+              <option value="">Todas</option>
+              <option value="canarias">Canarias</option>
+              <option value="catalunya">Catalunya</option>
+              <option value="valenciana">Comunitat Valenciana</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>
+          Ámbito
+          <select name="ambito">
+            <option value="">Todos</option>
+            <option value="MAYORES">Mayores</option>
+            <option value="DISCAPACIDAD">Discapacidad</option>
+            <option value="SALUD_MENTAL">Salud mental</option>
+            <option value="INFANCIA_Y_JUVENTUD">Infancia y juventud</option>
+            <option value="MUJER">Mujer</option>
+            <option value="MIGRACION">Migración</option>
+            <option value="INCLUSION_SOCIAL">Inclusión social</option>
+            <option value="EDUCACION_Y_FORMACION">Educación y formación</option>
+            <option value="EMPLEO_E_INSERCION_LABORAL">Empleo e inserción laboral</option>
+            <option value="SALUD_Y_ATENCION_SOCIOSANITARIA">Salud y atención sociosanitaria</option>
+            <option value="VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA">Voluntariado y participación comunitaria</option>
+            <option value="CULTURA_Y_DESARROLLO_COMUNITARIO">Cultura y desarrollo comunitario</option>
+          </select>
+          </label>
+          <label>
+            Código postal
+            <input type="text" name="codigo_postal" inputmode="numeric" placeholder="Ej. 35001">
+          </label>
+        </div>
+        <label>
+          Dirección
+          <input type="text" name="direccion" placeholder="Ej. Calle Mayor">
+        </label>
+        <div class="actions">
+          <button type="submit">Buscar</button>
+          <button type="reset" class="secondary">Limpiar</button>
+        </div>
+      </form>
+      <p id="search-status" class="status">Introduce filtros y pulsa Buscar.</p>
+      <ul id="results" class="results"></ul>
+    </section>
+
+    <section class="map-panel">
+      <div id="map" class="map">
+        <div id="map-popup" class="map-popup hidden"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/ol@10.2.1/dist/ol.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/search.js"></script>
+</body>
+</html>
