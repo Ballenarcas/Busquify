@@ -1,61 +1,81 @@
-# Arquitectura
+# Arquitectura (Entrega 1)
 
 ## Vista general
 
 ```
-                 +----------------------------------------------+
-                 |                  Frontend                    |
-                 |  index.html (búsqueda + mapa)                |
-                 |  load.html  (carga de datasets)              |
-                 +---------------------+------------------------+
-                                       | HTTP/JSON
-                 +---------------------v------------------------+
-                 |               API FastAPI                    |
-                 |  /api/search      /api/load/{fuente}         |
-                 |  /api/load/runs   /api/wrappers/{fuente}     |
-                 +--------+---------------------+---------------+
-                          |                     |
-          +---------------v-----------+   +-----v------------------+
-          |   Almacén de datos        |   |   Wrappers por fuente  |
-          |   SQLite (entidades,      |   |   Canarias / Catalunya |
-          |   cargas)                 |   |   Comunitat Valenciana |
-          +---------------^-----------+   +------------------------+
-                          |
-          +---------------v---------------------------+
-          |              Pipeline ETL                 |
-          |  Extractor -> Transform -> Loader         |
-          |  Canarias (JSON)                          |
-          |  Catalunya (XML)                          |
-          |  Comunitat Valenciana (CSV)               |
-          +---------------^---------------------------+
-                          |
-          +---------------v---------------------------+
-          |  data/raw/{fuente}/  (datasets originales)|
-          +-------------------------------------------+
+  data/raw/{fuente}/            (datasets originales: JSON, XML, CSV)
+          |
+          v
+  +-----------------+     +-----------------------+
+  |  Extractores    | --> |  Detección de fuente  |
+  |  JSON/XML/CSV   |     |  por cabecera         |
+  +-----------------+     +-----------------------+
+          |
+          v
+  +-------------------------------------------------+
+  |  Transformación                                 |
+  |  alias -> esquema global, normalización,        |
+  |  reparación de CP, provincia y coordenadas      |
+  +-------------------------------------------------+
+          |
+          v
+  +-------------------------------------------------+
+  |  Loader: upsert por (fuente, source_id)         |
+  +-------------------------------------------------+
+          |
+          v
+  +-------------------------------------------------+
+  |  Almacén SQLite                                 |
+  |  entidades / localidades / provincias / cargas  |
+  +-------------------------------------------------+
+          |
+          v
+  +-------------------------------------------------+
+  |  Informe: total, correctos, reparados, errores  |
+  |  e incidencias; historial en `cargas`           |
+  +-------------------------------------------------+
 ```
 
 ## Componentes
 
-- **Frontend**: formulario de búsqueda con filtros y mapa OpenLayers; formulario de carga con informe de resultados e historial. Consume la API mediante `fetch` y rutas relativas `/api`.
-- **API de búsqueda**: filtros por nombre, municipio, provincia, comunidad, tipo, CP, calle, fuente y `bbox` geográfico. Devuelve resultados paginados y un endpoint GeoJSON para el mapa.
-- **API de carga**: recibe el fichero original por `multipart/form-data`, lo guarda en `data/raw/{fuente}/` y lanza el pipeline ETL. Devuelve el informe y conserva el historial en la tabla `cargas`.
-- **Extractores**: leen cada formato (JSON, XML, CSV) y generan diccionarios de filas. `CanariasExtractor`, `CatalunyaExtractor` y `ValencianaExtractor`.
-- **Transformación**: aplica `MAPPINGS` (alias de campos por fuente), normaliza textos, fechas, CIF, CP y coordenadas. Registra incidencias de tipo `error`, `reparado` o `aviso`.
-- **Loader**: hace *upsert* por la clave natural `(fuente, source_id)`, de modo que recargar un dataset actualiza en lugar de duplicar.
-- **Wrappers**: plantillas para consultar las fuentes en línea. En esta base devuelven `501 Not Implemented` hasta completar la integración real.
-- **Conversor de coordenadas**: `utm_to_wgs84` acepta EPSG:258xx mediante `pyproj` o delega en un servicio HTTP configurable.
+- **Extractores** (`app/etl/extractors/`): leen el fichero original sin asumir
+  cabeceras ni codificación. JSON admite lista, objeto envoltorio y JSON Lines;
+  XML ignora namespaces y localiza la etiqueta de registro; CSV detecta
+  delimitador y codificación. El detalle está en `formats.py`.
+- **Detección de fuente** (`app/etl/detect.py`): compara las cabeceras con los
+  alias de cada mapping y elige la fuente con mayor puntuación. Los alias
+  compartidos pesan menos que los exclusivos; si hay empate se pide `--fuente`.
+- **Mappings** (`app/etl/mappings.py`): cada atributo del esquema global tiene
+  una lista ordenada de alias. Los alias de la fuente preceden a los genéricos y
+  se deduplican por su forma normalizada.
+- **Transformación** (`app/etl/transform.py`): convierte una fila en un registro
+  `Entidad`, repara el código postal, deriva la provincia del CP o del código
+  municipal, convierte coordenadas UTM a WGS84 y normaliza URL, contacto y
+  ámbito. Registra cada corrección como incidencia `reparado` y cada dato
+  ausente relevante como `aviso`.
+- **Loader** (`app/etl/loader.py`): hace *upsert* por la clave natural
+  `(fuente, source_id)` y mantiene los catálogos de localidades y provincias.
+  Si la fuente no trae código de entidad, se usa el identificador interno.
+- **Pipeline** (`app/etl/pipeline.py`): recorre los registros, aplica la
+  transformación y guarda el informe. Nunca aborta por una fila inválida.
+- **CLI** (`app/cli.py`): demo reproducible del pipeline, sin API ni frontend.
 
 ## Decisiones
 
-- **SQLite** para el almacén: no requiere servidor y facilita el desarrollo; el modelo SQLAlchemy permite migrar a PostgreSQL cambiando `DATABASE_URL`.
-- **Identificador natural** `(fuente, source_id)`: evita duplicados entre recargas sin depender de autoincrementales.
-- **Incidencias por registro**: el pipeline nunca aborta por una fila inválida; descarta lo irrecuperable y repara lo posible, dejando traza.
-- **Sin build de frontend**: OpenLayers por CDN para centrar el esfuerzo en integración e interoperabilidad.
-- **Documentación viva**: Swagger (`/docs`) se genera desde los modelos Pydantic.
+- **SQLite** como almacén: no requiere servidor y el modelo SQLAlchemy permite
+  migrar a PostgreSQL cambiando `DATABASE_URL`.
+- **Identificador natural** `(fuente, source_id)`: recargar un dataset actualiza
+  en vez de duplicar.
+- **Mappings por alias**: los ficheros de una administración cambian de
+  cabecera entre trimestres; los alias evitan tocar el código por cada variante.
+- **Incidencias por registro**: se descarta lo irrecuperable, se repara lo
+  posible y queda traza en el informe y en `cargas`.
+- **Detección automática**: permite incorporar un dataset nuevo sin conocer de
+  antemano su origen, con `--fuente` como escape cuando el esquema es ambiguo.
 
-## Despliegue previsto
+## Ejecución prevista
 
-1. Servir la API con `uvicorn` detrás de un proxy inverso.
-2. Servir el frontend estático desde el mismo origen (ya lo hace FastAPI) o desde un CDN.
-3. Programar las cargas ETL mediante un cron o un planificador externo que invoque `POST /api/load/{fuente}`.
-4. Si el almacén crece o hay concurrencia, cambiar a PostgreSQL.
+1. Durante el desarrollo y la demo: `python -m app.cli --todas` (o `--fichero`).
+2. En la entrega 2, la API de carga invocará `run_pipeline` con el fichero
+   subido; el CLI se mantiene como herramienta de operación y para programar
+   cargas periódicas.

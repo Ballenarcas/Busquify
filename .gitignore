@@ -14,11 +14,10 @@ venv/
 # Datos
 data/warehouse/*.db
 data/warehouse/*.sqlite*
-data/raw/**/*
+# Los datasets originales no se versionan: ver README (Puesta en marcha)
+data/raw/**
+!data/raw/**/
 !data/raw/**/.gitkeep
-!data/raw/canarias/datos-abiertos-csv-segundo-trimestre26.json
-!data/raw/catalunya/Entitats_ONGD_pretty.xml
-!data/raw/valenciana/entidades_CV.csv
 
 # IDE / sistema
 .vscode/

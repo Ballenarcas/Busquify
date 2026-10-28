@@ -6,12 +6,12 @@ El almacén sigue el diagrama del enunciado 2026-27 y separa las tres entidades 
 
 | Atributo UML | Columna | Uso |
 | --- | --- | --- |
-| `cod_entidad` | `entidades.cod_entidad` | Código de entidad. Se copia desde Canarias (`numero_registro`) y Valencia (`ni_centro`); en Catalunya se autogenera como indica la corrección del mapping. |
+| `cod_entidad` | `entidades.cod_entidad` | Código de entidad. Se copia desde Canarias (`numero_registro`) y Valencia (`ni_centro`); si la fuente no lo proporciona se autogenera a partir del id interno. |
 | `nombre` | `entidades.nombre` | Denominación de la entidad. |
 | `ambito` | `entidades.ambito` | Valor de la enumeración oficial definida abajo. |
 | `direccion` | `entidades.direccion` | Dirección ya compuesta o copiada del origen. |
 | `codigo_postal` | `entidades.codigo_postal` | Código postal cuando la fuente lo proporciona. |
-| `longitud`, `latitud` | `entidades.longitud`, `entidades.latitud` | Coordenadas WGS84; se convierten desde UTM en Valencia. |
+| `longitud`, `latitud` | `entidades.longitud`, `entidades.latitud` | Coordenadas WGS84; se convierten desde UTM cuando la fuente las publica en ese sistema. |
 | `descripcion` | `entidades.descripcion` | Nulo si no hay correspondencia en el origen. |
 | `contacto` | `entidades.contacto` | Teléfono y correo concatenados cuando existen. |
 | `URL` | `entidades.url` | Dirección web de la entidad. |
@@ -22,7 +22,7 @@ Se guardan además `fuente`, `source_id` y `datos_origen` para identificar la fi
 
 ## Localidad y provincia
 
-`localidades(codigo, nombre)` y `provincias(codigo, nombre)` son catálogos referenciados desde cada entidad. Si el dataset no contiene un código oficial de localidad, se usa el código postal tal como indica la hoja de mapping de Catalunya. El código provincial se deriva del CP en Catalunya y del código INE municipal en Valencia; Canarias trae ambos códigos.
+`localidades(codigo, nombre)` y `provincias(codigo, nombre)` son catálogos referenciados desde cada entidad. Si el dataset no contiene un código oficial de localidad, se usa el código postal tal como indica la hoja de mapping de Catalunya. El código provincial se toma del origen cuando existe y, si no, se deriva del código postal o del código INE municipal con la tabla de provincias.
 
 ## Enumeración `ambito`
 
@@ -44,6 +44,11 @@ Se guardan además `fuente`, `source_id` y `datos_origen` para identificar la fi
 | `contacto` | `telefono_1`, `telefono_2`; `_U` se omite | Teléfono fijo/móvil y correo concatenados | `telefono` y `email` concatenados |
 | `URL` | `pagina_web`; `_U` se omite | `web` | Sin correspondencia |
 
-Las definiciones ejecutables están en `backend/app/etl/mappings.py` y `backend/app/etl/transform.py`. Los datos fuente incluidos se procesan en el primer arranque si el almacén está vacío; cargas posteriores usan upsert por `(fuente, source_id)`.
+Las definiciones ejecutables están en `backend/app/etl/mappings.py` y `backend/app/etl/transform.py`. El CLI (`python -m app.cli`) procesa los datasets y las cargas usan upsert por `(fuente, source_id)`.
+
+Además de los campos de la tabla, cada atributo admite alias genéricos y variantes
+con o sin acentos (`C.P.`, `codigo_postal`, `codi_postal`; `adreça`, `adre_a`).
+Para incorporar un dataset homólogo basta con añadir sus cabeceras a la lista de
+alias de la fuente correspondiente; el resto del pipeline no cambia.
 
 El estado de una carga será `fallida` cuando termine de procesar registros pero no consiga importar ninguno; así el historial no presenta como éxito una carga con cero entidades válidas.

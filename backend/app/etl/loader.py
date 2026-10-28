@@ -32,14 +32,16 @@ def upsert_entidad(session: Session, data: dict[str, Any]) -> Literal["insertado
     if entidad is None:
         session.add(Entidad(**data))
         session.flush()
-        if data["fuente"] == "catalunya":
+        if not data.get("cod_entidad"):
+            # Fuentes sin código propio (p. ej. Catalunya): se usa el id interno
+            # para que el atributo cod_entidad del esquema global no quede nulo.
             entidad = session.scalar(stmt)
             entidad.cod_entidad = str(entidad.id)
             session.flush()
         return "insertado"
 
     for key, value in data.items():
-        if key == "cod_entidad" and data["fuente"] == "catalunya":
+        if key == "cod_entidad" and value is None:
             continue
         setattr(entidad, key, value)
     session.flush()
