@@ -39,7 +39,8 @@ backend/
 data/
   raw/                Datasets originales por fuente (no versionados)
   warehouse/          Base de datos SQLite generada
-docs/                 Arquitectura y esquema global
+demo/                 Datasets sintéticos para la demo
+docs/                 Arquitectura, esquema global y guion de la demo
 ```
 
 ## Puesta en marcha
@@ -68,9 +69,13 @@ python -m app.cli --fichero ..\datos\otra_administracion.csv
 # Una carga por fuente desde data/raw/, empezando con el almacén vacío
 python -m app.cli --todas --reiniciar
 
-# Estado del almacén e historial de las últimas cargas
-python -m app.cli --resumen
+# Estado del almacén, historial de las últimas cargas y muestra de entidades
+python -m app.cli --resumen --muestra 6
 ```
+
+Los ficheros de `demo/` son datos sintéticos para enseñar el comportamiento
+genérico del pipeline (cabeceras alternativas, incidencias y ambigüedad). El
+guion completo de la demo está en [`docs/demo.md`](docs/demo.md).
 
 Cada ejecución imprime el número de registros leídos, entidades correctas,
 reparaciones y descartes, además de las primeras incidencias. El informe

@@ -1,0 +1,28 @@
+[
+  {
+    "numero_registro": "DEMO-001",
+    "denominacion": "Asociación de Prueba",
+    "direccion_tipo_via": "C/",
+    "direccion_nombre_via": "Mayor",
+    "direccion_numero": "1",
+    "direccion_municipio_nombre": "Las Palmas",
+    "direccion_provincia_id": "35",
+    "direccion_provincia_nombre": "Las Palmas",
+    "codigo_postal": "3500-4",
+    "telefono_1": "928000000",
+    "pagina_web": "example.org",
+    "area_nombre": "Discapacidad"
+  },
+  {
+    "numero_registro": "DEMO-002",
+    "direccion_municipio_nombre": "Santa Cruz"
+  },
+  {
+    "numero_registro": "DEMO-003",
+    "denominacion": "Fundación Madrid",
+    "localidad_nombre": "Madrid",
+    "provincia": "Madrid",
+    "latitud": "40.4168",
+    "longitud": "-3.7038"
+  }
+]

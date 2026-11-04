@@ -82,7 +82,7 @@ def _imprimir_reporte(reporte: PipelineReport) -> None:
             print(f"    - [aviso] {mensaje}")
 
 
-def _resumen() -> None:
+def _resumen(muestra: int = 0) -> None:
     with SessionLocal() as session:
         print("Almacén de datos")
         for fuente, total in session.execute(
@@ -104,6 +104,33 @@ def _resumen() -> None:
                     f"  #{carga.id:<4} {carga.fuente:<12} {carga.estado:<11} "
                     f"{carga.correctos}/{carga.total} correctos  {Path(carga.fichero).name}"
                 )
+
+        if muestra and total:
+            fuentes = [
+                fuente
+                for (fuente,) in session.execute(
+                    select(Entidad.fuente).distinct().order_by(Entidad.fuente)
+                )
+            ]
+            por_fuente = max(1, muestra // max(len(fuentes), 1))
+            print(f"\nMuestra de entidades (hasta {por_fuente} por fuente)")
+            for fuente in fuentes:
+                for entidad in session.scalars(
+                    select(Entidad)
+                    .where(Entidad.fuente == fuente)
+                    .order_by(Entidad.id)
+                    .limit(por_fuente)
+                ):
+                    coordenadas = (
+                        f"{entidad.latitud:.4f}, {entidad.longitud:.4f}"
+                        if entidad.latitud is not None and entidad.longitud is not None
+                        else "-"
+                    )
+                    print(
+                        f"  {entidad.fuente:<11} {entidad.nombre[:42]:<42} "
+                        f"{(entidad.provincia_nombre or '-'):<18} "
+                        f"{(entidad.codigo_postal or '-'):<6} {coordenadas}"
+                    )
 
 
 def _construir_trabajos(args: argparse.Namespace) -> list[tuple[str | None, Path]]:
@@ -159,6 +186,13 @@ def main(argv: list[str] | None = None) -> int:
         "--resumen", action="store_true", help="Muestra el estado del almacén y sale."
     )
     parser.add_argument(
+        "--muestra",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Añade al resumen una muestra de N entidades del almacén.",
+    )
+    parser.add_argument(
         "--reiniciar",
         action="store_true",
         help="Vacía el almacén antes de cargar (útil para la demo).",
@@ -168,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     _preparar_almacen(args.reiniciar)
 
     if args.resumen:
-        _resumen()
+        _resumen(args.muestra)
         return 0
 
     try:
@@ -184,14 +218,17 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Almacén: {get_settings().database_url}\n")
     for fuente, path in trabajos:
         if fuente is None:
-            fuente = detect_fuente(path)
+            try:
+                fuente = detect_fuente(path)
+            except ValueError as exc:
+                parser.error(str(exc))
         print(f"[{fuente}] {path.name}")
         with SessionLocal() as session:
             reporte = run_pipeline(session, fuente, path)
         _imprimir_reporte(reporte)
         print()
 
-    _resumen()
+    _resumen(args.muestra)
     return 0
 
 

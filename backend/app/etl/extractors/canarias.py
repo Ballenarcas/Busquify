@@ -3,13 +3,13 @@ from pathlib import Path
 from typing import Any
 
 from .base import Extractor
-from .formats import iter_json_records
+from .formats import read_records
 
 
 class CanariasExtractor(Extractor):
-    """JSON: lista, objeto envoltorio o JSON Lines."""
+    """Mapping de Canarias; el formato se detecta del propio fichero."""
 
     fuente = "canarias"
 
     def extract(self, path: Path) -> Iterable[dict[str, Any]]:
-        yield from iter_json_records(path)
+        yield from read_records(path)

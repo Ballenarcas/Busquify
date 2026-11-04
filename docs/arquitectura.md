@@ -39,9 +39,11 @@
 ## Componentes
 
 - **Extractores** (`app/etl/extractors/`): leen el fichero original sin asumir
-  cabeceras ni codificación. JSON admite lista, objeto envoltorio y JSON Lines;
-  XML ignora namespaces y localiza la etiqueta de registro; CSV detecta
-  delimitador y codificación. El detalle está en `formats.py`.
+  cabeceras, codificación ni formato. El formato (JSON, XML o CSV) se detecta del
+  contenido, de forma independiente de la fuente, cuyo único papel es aportar el
+  mapping semántico. JSON admite lista, objeto envoltorio y JSON Lines; XML
+  ignora namespaces y localiza la etiqueta de registro; CSV detecta delimitador
+  y codificación. El detalle está en `formats.py`.
 - **Detección de fuente** (`app/etl/detect.py`): compara las cabeceras con los
   alias de cada mapping y elige la fuente con mayor puntuación. Los alias
   compartidos pesan menos que los exclusivos; si hay empate se pide `--fuente`.
