@@ -9,7 +9,6 @@ necesitar la API::
 """
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
@@ -21,10 +20,7 @@ from .etl.detect import detect_fuente
 from .etl.pipeline import FUENTES_SOPORTADAS, run_pipeline
 from .etl.report import PipelineReport
 from .models import CargaEjecucion, Entidad, Localidad, Provincia
-
-_SUFIJOS = {".json", ".jsonl", ".ndjson", ".xml", ".csv", ".tsv", ".txt"}
-_MARCA_TEMPORAL = re.compile(r"^\d{14}_")
-
+from .wrappers import dataset_por_defecto
 
 def _utf8_stdout() -> None:
     for stream in (sys.stdout, sys.stderr):
@@ -40,25 +36,6 @@ def _preparar_almacen(reiniciar: bool) -> None:
     if reiniciar:
         Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
-
-
-def _dataset_por_defecto(fuente: str, raiz: Path) -> Path | None:
-    """Primer fichero válido de ``data/raw/{fuente}``.
-
-    Se priorizan los nombres estables frente a las copias con marca temporal que
-    genera la API de carga.
-    """
-
-    carpeta = raiz / fuente
-    if not carpeta.is_dir():
-        return None
-    candidatos = sorted(
-        path
-        for path in carpeta.iterdir()
-        if path.is_file() and path.suffix.lower() in _SUFIJOS
-    )
-    estables = [path for path in candidatos if not _MARCA_TEMPORAL.match(path.name)]
-    return (estables or candidatos or [None])[0]
 
 
 def _imprimir_reporte(reporte: PipelineReport) -> None:
@@ -141,7 +118,7 @@ def _construir_trabajos(args: argparse.Namespace) -> list[tuple[str | None, Path
 
     if args.todas:
         for fuente in FUENTES_SOPORTADAS:
-            dataset = _dataset_por_defecto(fuente, settings.raw_data_dir)
+            dataset = dataset_por_defecto(fuente, settings.raw_data_dir)
             if dataset is None:
                 print(f"  [omitida] {fuente}: no hay dataset en data/raw/{fuente}")
                 continue
@@ -153,7 +130,7 @@ def _construir_trabajos(args: argparse.Namespace) -> list[tuple[str | None, Path
         trabajos.append((args.fuente, fichero))
 
     if not trabajos and args.fuente:
-        dataset = _dataset_por_defecto(args.fuente, settings.raw_data_dir)
+        dataset = dataset_por_defecto(args.fuente, settings.raw_data_dir)
         if dataset is None:
             raise FileNotFoundError(f"No hay dataset en data/raw/{args.fuente}")
         trabajos.append((args.fuente, dataset))
@@ -195,6 +172,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Añade al resumen una muestra de N entidades del almacén.",
     )
     parser.add_argument(
+        "--geocodificar",
+        type=int,
+        nargs="?",
+        const=-1,
+        default=0,
+        metavar="N",
+        help="Geocodifica (coordenadas-gps.com) las entidades sin coordenadas; "
+        "N limita cuántas por carga. Requiere el conversor en marcha.",
+    )
+    parser.add_argument(
         "--reiniciar",
         action="store_true",
         help="Vacía el almacén antes de cargar (útil para la demo).",
@@ -226,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error(str(exc))
         print(f"[{fuente}] {path.name}")
         with SessionLocal() as session:
-            reporte = run_pipeline(session, fuente, path)
+            reporte = run_pipeline(session, fuente, path, geocodificar=args.geocodificar)
         _imprimir_reporte(reporte)
         print()
 

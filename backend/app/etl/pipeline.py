@@ -9,17 +9,26 @@ from ..models import CargaEjecucion
 from .extractors import get_extractor
 from .loader import upsert_entidad
 from .report import PipelineReport
-from .transform import build_entidad, clave_duplicado
+from .transform import build_entidad, clave_duplicado, geocodificar_entidad
 
 FUENTES_SOPORTADAS = ("canarias", "catalunya", "valenciana")
 
 
-def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
+def run_pipeline(
+    session: Session, fuente: str, path: Path | None, geocodificar: int = 0
+) -> PipelineReport:
+    """Extrae del wrapper, transforma y carga.
+
+    ``geocodificar``: máximo de entidades sin coordenadas que se geocodifican
+    (0 = ninguna, negativo = todas).
+    """
+
     if fuente not in FUENTES_SOPORTADAS:
         raise ValueError(f"Fuente no soportada: {fuente}")
 
-    report = PipelineReport(fuente=fuente, fichero=str(path))
-    ejecucion = CargaEjecucion(fuente=fuente, fichero=str(path), estado="en_curso")
+    fichero = str(path) if path is not None else f"wrapper:{fuente}"
+    report = PipelineReport(fuente=fuente, fichero=fichero)
+    ejecucion = CargaEjecucion(fuente=fuente, fichero=fichero, estado="en_curso")
     session.add(ejecucion)
     session.commit()
     report.ejecucion_id = ejecucion.id
@@ -44,6 +53,10 @@ def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
                     campo="source_id",
                 )
                 continue
+
+            if entidad is not None and entidad["latitud"] is None and geocodificar:
+                geocodificar -= 1
+                incidencias.extend(geocodificar_entidad(entidad))
 
             report.incidencias.extend(incidencias)
             has_error = any(item.severidad == "error" for item in incidencias)

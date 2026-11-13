@@ -10,6 +10,9 @@ import json
 import re
 from typing import Any
 
+import httpx
+
+from ..geo.coordinates import geocodificar as geocodificar_direccion
 from ..geo.coordinates import utm_to_wgs84
 from .keys import normalize_key
 from .mappings import (
@@ -235,16 +238,23 @@ def _provincia(
     return codigo, nombre, incidencias
 
 
+def _aviso_conversor(exc: Exception, source_id: str) -> Incidencia:
+    return Incidencia(
+        mensaje=f"Conversor de coordenadas no disponible ({type(exc).__name__}): coordenadas nulas",
+        severidad="aviso", source_id=source_id, campo="coordenadas",
+    )
+
+
 def _coordenadas(
-    fuente: str, row: dict[str, Any]
-) -> tuple[float | None, float | None, bool]:
-    """Devuelve ``(longitud, latitud, convertida_desde_utm)``."""
+    fuente: str, row: dict[str, Any], source_id: str
+) -> tuple[float | None, float | None, list[Incidencia]]:
+    """Devuelve ``(longitud, latitud, incidencias)``; UTM se convierte vía el conversor HTTP."""
 
     mapping = MAPPINGS[fuente]
     lat = _parse_float(_pick(row, mapping["latitud"]))
     lon = _parse_float(_pick(row, mapping["longitud"]))
     if _validas(lat, lon):
-        return lon, lat, False
+        return lon, lat, []
 
     x = _parse_float(_pick(row, mapping["utm_x"]))
     y = _parse_float(_pick(row, mapping["utm_y"]))
@@ -254,17 +264,60 @@ def _coordenadas(
         if match:
             x, y = float(match.group(1)), float(match.group(2))
     if x is None or y is None:
-        return None, None, False
+        return None, None, []
 
     # Algunos orígenes publican x/y en grados decimales en lugar de UTM.
     if _validas(y, x):
-        return x, y, False
+        return x, y, []
 
     huso = _parse_int(_pick(row, mapping["utm_huso"])) or UTM_HUSO_POR_FUENTE.get(fuente, 30)
-    lat, lon = utm_to_wgs84(x, y, huso)
+    try:
+        lat, lon = utm_to_wgs84(x, y, huso)
+    except httpx.HTTPError as exc:
+        return None, None, [_aviso_conversor(exc, source_id)]
     if _validas(lat, lon):
-        return lon, lat, True
-    return None, None, False
+        return lon, lat, [
+            Incidencia(
+                mensaje="Coordenadas UTM convertidas a WGS84",
+                severidad="reparado", source_id=source_id, campo="coordenadas",
+            )
+        ]
+    return None, None, []
+
+
+def geocodificar_entidad(entidad: dict[str, Any]) -> list[Incidencia]:
+    """Rellena latitud/longitud de una entidad sin coordenadas a partir de su dirección."""
+
+    partes = ("direccion", "codigo_postal", "localidad_nombre", "provincia_nombre")
+    longitud, latitud, incidencias = _geocodificar(
+        tuple(entidad.get(campo) for campo in partes), entidad["source_id"]
+    )
+    entidad["longitud"], entidad["latitud"] = longitud, latitud
+    return incidencias
+
+
+def _geocodificar(
+    partes: tuple[str | None, ...], source_id: str
+) -> tuple[float | None, float | None, list[Incidencia]]:
+    consulta = ", ".join(parte for parte in (*partes, "España") if parte)
+    try:
+        resultado = geocodificar_direccion(consulta)
+    except httpx.HTTPError as exc:
+        return None, None, [_aviso_conversor(exc, source_id)]
+    if resultado is None:
+        return None, None, [
+            Incidencia(
+                mensaje=f"Dirección no encontrada al geocodificar: {consulta}",
+                severidad="aviso", source_id=source_id, campo="coordenadas",
+            )
+        ]
+    lat, lon = resultado
+    return lon, lat, [
+        Incidencia(
+            mensaje="Coordenadas obtenidas geocodificando la dirección",
+            severidad="reparado", source_id=source_id, campo="coordenadas",
+        )
+    ]
 
 
 def _validas(lat: float | None, lon: float | None) -> bool:
@@ -345,16 +398,8 @@ def build_entidad(
     ambito, ambito_incidencias = _ambito(fuente, normalized, source_id)
     incidencias.extend(ambito_incidencias)
 
-    longitud, latitud, convertida = _coordenadas(fuente, normalized)
-    if convertida:
-        incidencias.append(
-            Incidencia(
-                mensaje="Coordenadas UTM convertidas a WGS84",
-                severidad="reparado",
-                source_id=source_id,
-                campo="coordenadas",
-            )
-        )
+    longitud, latitud, coord_incidencias = _coordenadas(fuente, normalized, source_id)
+    incidencias.extend(coord_incidencias)
 
     url = _text(_pick(normalized, mapping["url"]))
     if url and not url.startswith(("http://", "https://")):
