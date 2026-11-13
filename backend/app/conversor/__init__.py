@@ -6,6 +6,7 @@
 """
 
 import json
+import math
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -32,6 +33,8 @@ def _transformer(epsg: int):
 @app.get("/utm", summary="Convierte UTM ETRS89 (EPSG:258xx) a WGS84")
 def utm(x: float, y: float, huso: int = Query(30, ge=1, le=60)) -> dict[str, float]:
     longitud, latitud = _transformer(25800 + huso).transform(x, y)
+    if not (math.isfinite(latitud) and math.isfinite(longitud)):
+        raise HTTPException(422, f"Punto UTM no convertible: ({x}, {y}) huso {huso}")
     return {"latitud": latitud, "longitud": longitud}
 
 

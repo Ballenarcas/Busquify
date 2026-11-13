@@ -8,6 +8,7 @@ genéricas (CP, provincia, coordenadas, URL, contacto).
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -82,13 +83,38 @@ def _parse_int(value: Any) -> int | None:
     return int(number) if number is not None else None
 
 
-def _clean_contact(values: list[Any]) -> str | None:
-    parts: list[str] = []
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", re.I)
+
+
+def _contacto(values: list[Any], source_id: str) -> tuple[str | None, list[Incidencia]]:
+    """Teléfonos (9 dígitos, admite +34 / (34)) y emails válidos; el resto se avisa y no se guarda."""
+
+    partes: list[str] = []
+    incidencias: list[Incidencia] = []
     for value in values:
-        text = _text(value)
-        if text and text not in parts:
-            parts.append(text)
-    return " / ".join(parts) or None
+        for trozo in re.split(r"[\n/;|]+", _text(value) or ""):
+            trozo = trozo.strip()
+            if not trozo:
+                continue
+            if "@" in trozo:
+                valido = trozo if _EMAIL.match(trozo) else None
+                tipo = "Email"
+            else:
+                digits = re.sub(r"\D", "", trozo)
+                if len(digits) == 11 and digits.startswith("34"):
+                    digits = digits[2:]
+                valido = digits if len(digits) == 9 and digits[0] in "6789" else None
+                tipo = "Teléfono"
+            if valido is None:
+                incidencias.append(
+                    Incidencia(
+                        mensaje=f"{tipo} con formato inválido '{trozo}': no se guarda",
+                        severidad="aviso", source_id=source_id, campo="contacto",
+                    )
+                )
+            elif valido not in partes:
+                partes.append(valido)
+    return " / ".join(partes) or None, incidencias
 
 
 def _address(fuente: str, row: dict[str, Any]) -> str | None:
@@ -142,9 +168,11 @@ def _codigo_postal(
 ) -> tuple[str | None, list[Incidencia]]:
     raw = _text(_pick(row, MAPPINGS[fuente]["codigo_postal"]))
     if raw is None:
+        if not campo_propio(fuente, "codigo_postal"):
+            return None, []  # la fuente no lo publica: el pipeline avisa una vez por carga
         return None, [
             Incidencia(
-                mensaje="La fuente no proporciona código postal para el esquema global",
+                mensaje="Registro sin código postal",
                 severidad="aviso",
                 source_id=source_id,
                 campo="codigo_postal",
@@ -152,15 +180,24 @@ def _codigo_postal(
         ]
     digits = _digits(raw)
     if digits is None:
-        return raw, [
+        return None, [
             Incidencia(
-                mensaje=f"Código postal no numérico: {raw}",
+                mensaje=f"Código postal no numérico: {raw}: se anula",
                 severidad="aviso",
                 source_id=source_id,
                 campo="codigo_postal",
             )
         ]
     normalizado = digits.zfill(5) if len(digits) < 5 else digits[:5]
+    if normalizado[:2] not in PROVINCIAS_CODIGO_NOMBRE:
+        return None, [
+            Incidencia(
+                mensaje=f"Código postal fuera de rango (provincia {normalizado[:2]}): {raw}: se anula",
+                severidad="aviso",
+                source_id=source_id,
+                campo="codigo_postal",
+            )
+        ]
     if normalizado != raw:
         return normalizado, [
             Incidencia(
@@ -245,6 +282,50 @@ def _aviso_conversor(exc: Exception, source_id: str) -> Incidencia:
     )
 
 
+# Cajas aproximadas (lat_min, lat_max, lon_min, lon_max) de la comunidad de cada fuente.
+CAJAS_COMUNIDAD: dict[str, tuple[float, float, float, float]] = {
+    "canarias": (27.4, 29.5, -18.4, -13.3),
+    "catalunya": (40.5, 42.9, 0.1, 3.4),
+    "valenciana": (37.8, 40.8, -1.6, 0.7),
+}
+
+
+def en_comunidad(fuente: str, lat: float | None, lon: float | None) -> bool:
+    if not _validas(lat, lon):
+        return False
+    caja = CAJAS_COMUNIDAD.get(fuente)
+    return caja is None or (caja[0] <= lat <= caja[1] and caja[2] <= lon <= caja[3])
+
+
+def _ubicar(
+    fuente: str,
+    convertir: Callable[[float, float], tuple[float, float] | None],
+    a: float,
+    b: float,
+    source_id: str,
+    mensaje: str | None,
+) -> tuple[float | None, float | None, list[Incidencia]]:
+    """Prueba (a, b) y, si cae fuera de la comunidad, (b, a): coordenadas intercambiadas."""
+
+    for intercambiadas, (p, q) in enumerate(((a, b), (b, a))):
+        punto = convertir(p, q)
+        if punto and en_comunidad(fuente, *punto):
+            textos = [mensaje]
+            if intercambiadas:
+                textos.append("Coordenadas intercambiadas en origen: se corrigen")
+            return punto[1], punto[0], [
+                Incidencia(mensaje=t, severidad="reparado", source_id=source_id, campo="coordenadas")
+                for t in textos
+                if t
+            ]
+    return None, None, [
+        Incidencia(
+            mensaje=f"Coordenadas ({a}, {b}) fuera de la comunidad de la fuente: se descarta",
+            severidad="error", source_id=source_id, campo="coordenadas",
+        )
+    ]
+
+
 def _coordenadas(
     fuente: str, row: dict[str, Any], source_id: str
 ) -> tuple[float | None, float | None, list[Incidencia]]:
@@ -253,8 +334,8 @@ def _coordenadas(
     mapping = MAPPINGS[fuente]
     lat = _parse_float(_pick(row, mapping["latitud"]))
     lon = _parse_float(_pick(row, mapping["longitud"]))
-    if _validas(lat, lon):
-        return lon, lat, []
+    if lat is not None and lon is not None:
+        return _ubicar(fuente, lambda p, q: (p, q), lat, lon, source_id, None)
 
     x = _parse_float(_pick(row, mapping["utm_x"]))
     y = _parse_float(_pick(row, mapping["utm_y"]))
@@ -267,22 +348,17 @@ def _coordenadas(
         return None, None, []
 
     # Algunos orígenes publican x/y en grados decimales en lugar de UTM.
-    if _validas(y, x):
-        return x, y, []
+    if _validas(y, x) or _validas(x, y):
+        return _ubicar(fuente, lambda p, q: (p, q), y, x, source_id, None)
 
     huso = _parse_int(_pick(row, mapping["utm_huso"])) or UTM_HUSO_POR_FUENTE.get(fuente, 30)
     try:
-        lat, lon = utm_to_wgs84(x, y, huso)
+        return _ubicar(
+            fuente, lambda p, q: utm_to_wgs84(p, q, huso), x, y, source_id,
+            "Coordenadas UTM convertidas a WGS84",
+        )
     except httpx.HTTPError as exc:
         return None, None, [_aviso_conversor(exc, source_id)]
-    if _validas(lat, lon):
-        return lon, lat, [
-            Incidencia(
-                mensaje="Coordenadas UTM convertidas a WGS84",
-                severidad="reparado", source_id=source_id, campo="coordenadas",
-            )
-        ]
-    return None, None, []
 
 
 def geocodificar_entidad(entidad: dict[str, Any]) -> list[Incidencia]:
@@ -290,14 +366,14 @@ def geocodificar_entidad(entidad: dict[str, Any]) -> list[Incidencia]:
 
     partes = ("direccion", "codigo_postal", "localidad_nombre", "provincia_nombre")
     longitud, latitud, incidencias = _geocodificar(
-        tuple(entidad.get(campo) for campo in partes), entidad["source_id"]
+        entidad["fuente"], tuple(entidad.get(campo) for campo in partes), entidad["source_id"]
     )
     entidad["longitud"], entidad["latitud"] = longitud, latitud
     return incidencias
 
 
 def _geocodificar(
-    partes: tuple[str | None, ...], source_id: str
+    fuente: str, partes: tuple[str | None, ...], source_id: str
 ) -> tuple[float | None, float | None, list[Incidencia]]:
     consulta = ", ".join(parte for parte in (*partes, "España") if parte)
     try:
@@ -312,6 +388,14 @@ def _geocodificar(
             )
         ]
     lat, lon = resultado
+    if not en_comunidad(fuente, lat, lon):
+        # Aviso y no error: los registros incluyen entidades con sede en otra comunidad.
+        return None, None, [
+            Incidencia(
+                mensaje=f"La geocodificación de '{consulta}' cae fuera de la comunidad: se ignora",
+                severidad="aviso", source_id=source_id, campo="coordenadas",
+            )
+        ]
     return lon, lat, [
         Incidencia(
             mensaje="Coordenadas obtenidas geocodificando la dirección",
@@ -405,9 +489,10 @@ def build_entidad(
     if url and not url.startswith(("http://", "https://")):
         url = "https://" + url
 
-    contacto = _clean_contact(
-        [_lookup(normalized, alias) for alias in mapping["contacto"]]
+    contacto, contacto_incidencias = _contacto(
+        [_lookup(normalized, alias) for alias in mapping["contacto"]], source_id
     )
+    incidencias.extend(contacto_incidencias)
 
     return {
         "fuente": fuente,

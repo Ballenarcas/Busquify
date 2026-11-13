@@ -9,7 +9,8 @@ from ..models import CargaEjecucion
 from .extractors import get_extractor
 from .loader import upsert_entidad
 from .report import PipelineReport
-from .transform import build_entidad, clave_duplicado, geocodificar_entidad
+from .mappings import campo_propio
+from .transform import AMBITO_POR_DEFECTO, build_entidad, clave_duplicado, geocodificar_entidad
 
 FUENTES_SOPORTADAS = ("canarias", "catalunya", "valenciana")
 
@@ -37,6 +38,7 @@ def run_pipeline(
         extractor = get_extractor(fuente)
         vistos: set[str] = set()
         por_nombre_direccion: dict[str, str] = {}
+        sin_cp = ambito_por_defecto = 0
         for index, row in enumerate(extractor.extract(path), start=1):
             report.total += 1
             entidad, incidencias = build_entidad(fuente, row, index)
@@ -91,7 +93,21 @@ def run_pipeline(
             report.correctos += 1
             if has_repair:
                 report.reparados += 1
+            sin_cp += entidad["codigo_postal"] is None
+            ambito_por_defecto += entidad["ambito"] == AMBITO_POR_DEFECTO
 
+        # Datos que la fuente no publica en absoluto: un aviso por carga, no por registro.
+        if sin_cp and not campo_propio(fuente, "codigo_postal"):
+            report.add(
+                mensaje=f"La fuente no proporciona código postal ({sin_cp} entidades sin CP)",
+                severidad="aviso", campo="codigo_postal",
+            )
+        if ambito_por_defecto and not campo_propio(fuente, "ambito"):
+            report.add(
+                mensaje=f"La fuente no publica ámbito: se asigna {AMBITO_POR_DEFECTO} "
+                f"a {ambito_por_defecto} entidades",
+                severidad="aviso", campo="ambito",
+            )
         ejecucion.estado = "fallida" if report.total and not report.correctos else "completada"
     except Exception as exc:
         session.rollback()
