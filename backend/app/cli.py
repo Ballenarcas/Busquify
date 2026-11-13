@@ -9,22 +9,18 @@ necesitar la API::
 """
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
 from sqlalchemy import func, select
 
 from .config import get_settings
-from .db import Base, SessionLocal, engine, migrate_schema
+from .db import Base, SessionLocal, engine
 from .etl.detect import detect_fuente
 from .etl.pipeline import FUENTES_SOPORTADAS, run_pipeline
 from .etl.report import PipelineReport
 from .models import CargaEjecucion, Entidad, Localidad, Provincia
-
-_SUFIJOS = {".json", ".jsonl", ".ndjson", ".xml", ".csv", ".tsv", ".txt"}
-_MARCA_TEMPORAL = re.compile(r"^\d{14}_")
-
+from .wrappers import dataset_por_defecto
 
 def _utf8_stdout() -> None:
     for stream in (sys.stdout, sys.stderr):
@@ -40,26 +36,6 @@ def _preparar_almacen(reiniciar: bool) -> None:
     if reiniciar:
         Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
-    migrate_schema()
-
-
-def _dataset_por_defecto(fuente: str, raiz: Path) -> Path | None:
-    """Primer fichero válido de ``data/raw/{fuente}``.
-
-    Se priorizan los nombres estables frente a las copias con marca temporal que
-    genera la API de carga.
-    """
-
-    carpeta = raiz / fuente
-    if not carpeta.is_dir():
-        return None
-    candidatos = sorted(
-        path
-        for path in carpeta.iterdir()
-        if path.is_file() and path.suffix.lower() in _SUFIJOS
-    )
-    estables = [path for path in candidatos if not _MARCA_TEMPORAL.match(path.name)]
-    return (estables or candidatos or [None])[0]
 
 
 def _imprimir_reporte(reporte: PipelineReport) -> None:
@@ -69,7 +45,7 @@ def _imprimir_reporte(reporte: PipelineReport) -> None:
     print(f"  fichero     : {reporte.fichero}")
     print(f"  registros   : {reporte.total}")
     print(f"  correctos   : {reporte.correctos} (con reparaciones: {reporte.reparados})")
-    print(f"  descartados : {reporte.erroneos}")
+    print(f"  descartados : {reporte.erroneos} (duplicados: {reporte.duplicados})")
     print(
         f"  incidencias : {len(errores)} errores, {len(reparados)} reparaciones, "
         f"{len(avisos)} avisos"
@@ -82,7 +58,7 @@ def _imprimir_reporte(reporte: PipelineReport) -> None:
             print(f"    - [aviso] {mensaje}")
 
 
-def _resumen() -> None:
+def _resumen(muestra: int = 0) -> None:
     with SessionLocal() as session:
         print("Almacén de datos")
         for fuente, total in session.execute(
@@ -105,6 +81,36 @@ def _resumen() -> None:
                     f"{carga.correctos}/{carga.total} correctos  {Path(carga.fichero).name}"
                 )
 
+        if muestra and total:
+            fuentes = [
+                fuente
+                for (fuente,) in session.execute(
+                    select(Entidad.fuente).distinct().order_by(Entidad.fuente)
+                )
+            ]
+            por_fuente = max(1, muestra // max(len(fuentes), 1))
+            print(f"\nMuestra de entidades (hasta {por_fuente} por fuente)")
+            for fuente in fuentes:
+                for entidad in session.scalars(
+                    select(Entidad)
+                    .where(Entidad.fuente == fuente)
+                    .order_by(Entidad.id)
+                    .limit(por_fuente)
+                ):
+                    provincia = (
+                        entidad.localidad.provincia.nombre if entidad.localidad else "-"
+                    )
+                    coordenadas = (
+                        f"{entidad.latitud:.4f}, {entidad.longitud:.4f}"
+                        if entidad.latitud is not None and entidad.longitud is not None
+                        else "-"
+                    )
+                    print(
+                        f"  {entidad.fuente:<11} {entidad.nombre[:42]:<42} "
+                        f"{provincia:<18} "
+                        f"{(entidad.codigo_postal or '-'):<6} {coordenadas}"
+                    )
+
 
 def _construir_trabajos(args: argparse.Namespace) -> list[tuple[str | None, Path]]:
     settings = get_settings()
@@ -112,7 +118,7 @@ def _construir_trabajos(args: argparse.Namespace) -> list[tuple[str | None, Path
 
     if args.todas:
         for fuente in FUENTES_SOPORTADAS:
-            dataset = _dataset_por_defecto(fuente, settings.raw_data_dir)
+            dataset = dataset_por_defecto(fuente, settings.raw_data_dir)
             if dataset is None:
                 print(f"  [omitida] {fuente}: no hay dataset en data/raw/{fuente}")
                 continue
@@ -124,7 +130,7 @@ def _construir_trabajos(args: argparse.Namespace) -> list[tuple[str | None, Path
         trabajos.append((args.fuente, fichero))
 
     if not trabajos and args.fuente:
-        dataset = _dataset_por_defecto(args.fuente, settings.raw_data_dir)
+        dataset = dataset_por_defecto(args.fuente, settings.raw_data_dir)
         if dataset is None:
             raise FileNotFoundError(f"No hay dataset en data/raw/{args.fuente}")
         trabajos.append((args.fuente, dataset))
@@ -159,6 +165,23 @@ def main(argv: list[str] | None = None) -> int:
         "--resumen", action="store_true", help="Muestra el estado del almacén y sale."
     )
     parser.add_argument(
+        "--muestra",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Añade al resumen una muestra de N entidades del almacén.",
+    )
+    parser.add_argument(
+        "--geocodificar",
+        type=int,
+        nargs="?",
+        const=-1,
+        default=0,
+        metavar="N",
+        help="Geocodifica (coordenadas-gps.com) las entidades sin coordenadas; "
+        "N limita cuántas por carga. Requiere el conversor en marcha.",
+    )
+    parser.add_argument(
         "--reiniciar",
         action="store_true",
         help="Vacía el almacén antes de cargar (útil para la demo).",
@@ -168,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     _preparar_almacen(args.reiniciar)
 
     if args.resumen:
-        _resumen()
+        _resumen(args.muestra)
         return 0
 
     try:
@@ -184,14 +207,17 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Almacén: {get_settings().database_url}\n")
     for fuente, path in trabajos:
         if fuente is None:
-            fuente = detect_fuente(path)
+            try:
+                fuente = detect_fuente(path)
+            except ValueError as exc:
+                parser.error(str(exc))
         print(f"[{fuente}] {path.name}")
         with SessionLocal() as session:
-            reporte = run_pipeline(session, fuente, path)
+            reporte = run_pipeline(session, fuente, path, geocodificar=args.geocodificar)
         _imprimir_reporte(reporte)
         print()
 
-    _resumen()
+    _resumen(args.muestra)
     return 0
 
 
