@@ -281,6 +281,22 @@ def clave_duplicado(nombre: str | None, direccion: str | None) -> str:
     return f"{normalize_key(nombre or '')}|{normalize_key(direccion or '')}"
 
 
+def _codigo_localidad(
+    municipio_codigo: str | None, provincia_codigo: str | None, nombre: str | None
+) -> str | None:
+    """Clave estable por municipio: código INE si existe; si no, provincia + nombre.
+
+    No se usa el CP (varios CP por municipio partirían una localidad en varias).
+    """
+
+    digits = _digits(municipio_codigo)
+    if digits and len(digits) == 5:
+        return digits
+    if provincia_codigo and nombre:
+        return f"{provincia_codigo}-{normalize_key(nombre)}"
+    return None
+
+
 def _hash_estable(nombre: str | None, direccion: str | None, localidad: str | None) -> str:
     """Último recurso como source_id: no depende de la posición de la fila."""
 
@@ -325,7 +341,7 @@ def build_entidad(
         fuente, normalized, cp, municipio_codigo, source_id
     )
     incidencias.extend(prov_incidencias)
-    localidad_codigo = municipio_codigo or cp
+    localidad_codigo = _codigo_localidad(municipio_codigo, provincia_codigo, localidad_nombre)
     ambito, ambito_incidencias = _ambito(fuente, normalized, source_id)
     incidencias.extend(ambito_incidencias)
 

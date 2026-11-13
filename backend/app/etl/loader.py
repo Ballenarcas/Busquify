@@ -6,36 +6,45 @@ from sqlalchemy.orm import Session
 from ..models import Entidad, Localidad, Provincia
 
 
+def _upsert_catalogo(session: Session, modelo: type, codigo: str, **valores: Any) -> None:
+    fila = session.get(modelo, codigo)
+    if fila is None:
+        session.add(modelo(codigo=codigo, **valores))
+    else:
+        for clave, valor in valores.items():
+            setattr(fila, clave, valor)
+
+
 def upsert_entidad(session: Session, data: dict[str, Any]) -> Literal["insertado", "actualizado"]:
     data = dict(data)
-    if data.get("localidad_codigo") and data.get("localidad_nombre"):
-        locality = session.get(Localidad, data["localidad_codigo"])
-        if locality is None:
-            session.add(Localidad(codigo=data["localidad_codigo"], nombre=data["localidad_nombre"]))
-        else:
-            locality.nombre = data["localidad_nombre"]
+    # Provincia y nombre de localidad no son columnas de Entidad: alimentan los catálogos.
+    provincia_codigo = data.pop("provincia_codigo", None)
+    provincia_nombre = data.pop("provincia_nombre", None)
+    localidad_nombre = data.pop("localidad_nombre", None)
+
+    if provincia_codigo and provincia_nombre:
+        _upsert_catalogo(session, Provincia, provincia_codigo, nombre=provincia_nombre)
+    if data.get("localidad_codigo") and localidad_nombre and provincia_codigo and provincia_nombre:
+        _upsert_catalogo(
+            session, Localidad, data["localidad_codigo"],
+            nombre=localidad_nombre, provincia_codigo=provincia_codigo,
+        )
     else:
+        # Localidad exige provincia (en_provincia 1..* -> 1): sin ella no se enlaza.
         data["localidad_codigo"] = None
-    if data.get("provincia_codigo") and data.get("provincia_nombre"):
-        province = session.get(Provincia, data["provincia_codigo"])
-        if province is None:
-            session.add(Provincia(codigo=data["provincia_codigo"], nombre=data["provincia_nombre"]))
-        else:
-            province.nombre = data["provincia_nombre"]
-    else:
-        data["provincia_codigo"] = None
+
     stmt = select(Entidad).where(
         Entidad.fuente == data["fuente"],
         Entidad.source_id == data["source_id"],
     )
     entidad = session.scalar(stmt)
     if entidad is None:
-        session.add(Entidad(**data))
+        entidad = Entidad(**data)
+        session.add(entidad)
         session.flush()
         if not data.get("cod_entidad"):
             # Fuentes sin código propio (p. ej. Catalunya): se usa el id interno
             # para que el atributo cod_entidad del esquema global no quede nulo.
-            entidad = session.scalar(stmt)
             entidad.cod_entidad = str(entidad.id)
             session.flush()
         return "insertado"

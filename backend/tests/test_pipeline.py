@@ -52,8 +52,9 @@ def test_canarias_pipeline_repairs_and_loads(tmp_path) -> None:
     assert entidad.nombre == "ONG de Prueba"
     assert entidad.cod_entidad == "123"
     assert entidad.codigo_postal == "35004"
-    assert entidad.provincia_codigo == "35"
-    assert entidad.provincia_nombre == "Las Palmas"
+    assert entidad.localidad.codigo == "35-las_palmas"
+    assert entidad.localidad.provincia.codigo == "35"
+    assert entidad.localidad.provincia.nombre == "Las Palmas"
     assert entidad.latitud == 28.123
 
 

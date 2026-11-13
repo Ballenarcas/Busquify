@@ -85,7 +85,7 @@ def test_provincia_y_localidad_salen_del_cp_reparado() -> None:
     assert entidad["codigo_postal"] == "08006"
     assert entidad["provincia_codigo"] == "08"
     assert entidad["provincia_nombre"] == "Barcelona"
-    assert entidad["localidad_codigo"] != "8006"
+    assert entidad["localidad_codigo"] == "08-barcelona"
     assert any(i.campo == "codigo_postal" and i.severidad == "reparado" for i in incidencias)
 
 

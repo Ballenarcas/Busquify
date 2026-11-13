@@ -16,7 +16,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 
 from .config import get_settings
-from .db import Base, SessionLocal, engine, migrate_schema
+from .db import Base, SessionLocal, engine
 from .etl.detect import detect_fuente
 from .etl.pipeline import FUENTES_SOPORTADAS, run_pipeline
 from .etl.report import PipelineReport
@@ -40,7 +40,6 @@ def _preparar_almacen(reiniciar: bool) -> None:
     if reiniciar:
         Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
-    migrate_schema()
 
 
 def _dataset_por_defecto(fuente: str, raiz: Path) -> Path | None:
@@ -121,6 +120,9 @@ def _resumen(muestra: int = 0) -> None:
                     .order_by(Entidad.id)
                     .limit(por_fuente)
                 ):
+                    provincia = (
+                        entidad.localidad.provincia.nombre if entidad.localidad else "-"
+                    )
                     coordenadas = (
                         f"{entidad.latitud:.4f}, {entidad.longitud:.4f}"
                         if entidad.latitud is not None and entidad.longitud is not None
@@ -128,7 +130,7 @@ def _resumen(muestra: int = 0) -> None:
                     )
                     print(
                         f"  {entidad.fuente:<11} {entidad.nombre[:42]:<42} "
-                        f"{(entidad.provincia_nombre or '-'):<18} "
+                        f"{provincia:<18} "
                         f"{(entidad.codigo_postal or '-'):<6} {coordenadas}"
                     )
 
