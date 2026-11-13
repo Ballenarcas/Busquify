@@ -77,9 +77,10 @@ _ESPECIFICOS: Final[dict[str, dict[str, list[str]]]] = {
         "ambito": [],
         "calle": ["adre_a", "adreca"],
         "codigo_postal": ["codi_postal"],
-        "localidad_codigo": ["codi_postal"],
+        # Sin código de municipio ni provincia: se derivan del CP ya reparado.
+        "localidad_codigo": [],
         "localidad_nombre": ["municipi"],
-        "provincia_codigo": ["codi_postal"],
+        "provincia_codigo": [],
         "provincia_nombre": [],
         "contacto": [
             "tel_fon", "tel_fon_m_bil", "telefon_mobil",
@@ -91,7 +92,8 @@ _ESPECIFICOS: Final[dict[str, dict[str, list[str]]]] = {
         "longitud": [],
     },
     "valenciana": {
-        "source_id": ["id"],
+        # ni_centro identifica el centro; "id" es el número de fila de la exportación.
+        "source_id": ["ni_centro"],
         "cod_entidad": ["ni_centro"],
         "nombre": ["nombre"],
         "ambito": ["sector"],
@@ -131,6 +133,12 @@ def _fusionar(especificos: dict[str, list[str]]) -> dict[str, list[str]]:
 MAPPINGS: Final[dict[str, dict[str, list[str]]]] = {
     fuente: _fusionar(campos) for fuente, campos in _ESPECIFICOS.items()
 }
+
+
+def campo_propio(fuente: str, campo: str) -> bool:
+    """¿Publica la fuente este atributo? (alias específicos, no solo genéricos)."""
+
+    return bool(_ESPECIFICOS.get(fuente, {}).get(campo))
 
 # Huso UTM por defecto cuando el dataset no lo indica.
 UTM_HUSO_POR_FUENTE: Final[dict[str, int]] = {

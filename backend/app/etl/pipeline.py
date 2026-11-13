@@ -9,7 +9,7 @@ from ..models import CargaEjecucion
 from .extractors import get_extractor
 from .loader import upsert_entidad
 from .report import PipelineReport
-from .transform import build_entidad
+from .transform import build_entidad, clave_duplicado
 
 FUENTES_SOPORTADAS = ("canarias", "catalunya", "valenciana")
 
@@ -26,16 +26,42 @@ def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
 
     try:
         extractor = get_extractor(fuente)
+        vistos: set[str] = set()
+        por_nombre_direccion: dict[str, str] = {}
         for index, row in enumerate(extractor.extract(path), start=1):
             report.total += 1
             entidad, incidencias = build_entidad(fuente, row, index)
-            report.incidencias.extend(incidencias)
 
+            # Duplicado exacto de clave: se conserva la primera aparición (el esquema
+            # global solo admite un ámbito, así que no se fusiona) y se descarta el resto.
+            if entidad is not None and entidad["source_id"] in vistos:
+                report.erroneos += 1
+                report.duplicados += 1
+                report.add(
+                    mensaje="Registro duplicado en la carga: se conserva la primera aparición",
+                    severidad="error",
+                    source_id=entidad["source_id"],
+                    campo="source_id",
+                )
+                continue
+
+            report.incidencias.extend(incidencias)
             has_error = any(item.severidad == "error" for item in incidencias)
             has_repair = any(item.severidad == "reparado" for item in incidencias)
             if entidad is None or has_error:
                 report.erroneos += 1
                 continue
+
+            vistos.add(entidad["source_id"])
+            clave = clave_duplicado(entidad["nombre"], entidad["direccion"])
+            previo = por_nombre_direccion.setdefault(clave, entidad["source_id"])
+            if previo != entidad["source_id"]:
+                report.add(
+                    mensaje=f"Probable duplicado de {previo}: mismo nombre y dirección",
+                    severidad="aviso",
+                    source_id=entidad["source_id"],
+                    campo="duplicado",
+                )
 
             try:
                 with session.begin_nested():

@@ -141,7 +141,12 @@ def _select_records(root: ET.Element, record_tags: tuple[str, ...]) -> list[ET.E
         grupos.setdefault(_local(element.tag), []).append(element)
 
     for tag in record_tags:
-        candidatos = grupos.get(tag.lower())
+        candidatos = [
+            # Socrata anida <row><row>…</row></row>: el contenedor no es un registro.
+            element
+            for element in grupos.get(tag.lower(), [])
+            if not any(_local(hijo.tag) == tag.lower() for hijo in element.iter() if hijo is not element)
+        ]
         if candidatos:
             return candidatos
 

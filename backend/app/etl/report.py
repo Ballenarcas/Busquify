@@ -20,6 +20,7 @@ class PipelineReport:
     correctos: int = 0
     reparados: int = 0
     erroneos: int = 0
+    duplicados: int = 0  # incluidos en erroneos
     incidencias: list[Incidencia] = field(default_factory=list)
     ejecucion_id: int | None = None
 

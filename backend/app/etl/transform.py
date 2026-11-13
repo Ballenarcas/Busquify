@@ -5,6 +5,7 @@ los alias declarados en :mod:`app.etl.mappings` y aplica normalizaciones
 genéricas (CP, provincia, coordenadas, URL, contacto).
 """
 
+import hashlib
 import json
 import re
 from typing import Any
@@ -18,6 +19,7 @@ from .mappings import (
     MAPPINGS,
     PROVINCIAS_CODIGO_NOMBRE,
     UTM_HUSO_POR_FUENTE,
+    campo_propio,
 )
 from .report import Incidencia
 
@@ -101,16 +103,35 @@ def _address(fuente: str, row: dict[str, Any]) -> str | None:
     return " ".join(parts) or None
 
 
-def _ambito(fuente: str, row: dict[str, Any]) -> str:
+AMBITO_POR_DEFECTO = "VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA"
+AMBITO_DESCONOCIDO = "INCLUSION_SOCIAL"
+
+
+def _ambito(fuente: str, row: dict[str, Any], source_id: str) -> tuple[str, list[Incidencia]]:
     source = _text(_pick(row, MAPPINGS[fuente]["ambito"]))
     if not source:
-        return "VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA"
+        # Si la fuente nunca publica ámbito (Catalunya) el pipeline lo avisa una vez por carga.
+        if not campo_propio(fuente, "ambito"):
+            return AMBITO_POR_DEFECTO, []
+        return AMBITO_POR_DEFECTO, [
+            Incidencia(
+                mensaje=f"Ámbito vacío en origen: se asigna {AMBITO_POR_DEFECTO}",
+                severidad="reparado", source_id=source_id, campo="ambito",
+            )
+        ]
     key = normalize_key(source).replace("_", " ")
     result = AMBITO_ALIASES[fuente].get(key) or AMBITO_ALIASES_GLOBALES.get(key)
     if result:
-        return result
+        return result, []
     compact = normalize_key(source).upper()
-    return compact if compact in AMBITOS else "INCLUSION_SOCIAL"
+    if compact in AMBITOS:
+        return compact, []
+    return AMBITO_DESCONOCIDO, [
+        Incidencia(
+            mensaje=f"Ámbito desconocido '{source}': se asigna {AMBITO_DESCONOCIDO}",
+            severidad="reparado", source_id=source_id, campo="ambito",
+        )
+    ]
 
 
 def _codigo_postal(
@@ -149,31 +170,69 @@ def _codigo_postal(
     return normalizado, []
 
 
+def _codigo_provincia_por_nombre(nombre: str | None) -> str | None:
+    # Admite nombres bilingües de la fuente: "València/Valencia", "Castelló/Castellón".
+    for parte in (nombre or "").split("/"):
+        buscado = normalize_key(parte)
+        for code, name in PROVINCIAS_CODIGO_NOMBRE.items():
+            if buscado and normalize_key(name) == buscado:
+                return code
+    return None
+
+
+def _prefijo_provincia(codigo: str | None) -> str | None:
+    """Provincia de un CP o código INE municipal de 5 dígitos."""
+
+    digits = _digits(codigo)
+    if digits and len(digits) == 5 and digits[:2] in PROVINCIAS_CODIGO_NOMBRE:
+        return digits[:2]
+    return None
+
+
 def _provincia(
-    fuente: str, row: dict[str, Any], cp: str | None, localidad_codigo: str | None
-) -> tuple[str | None, str | None]:
-    """Obtiene la provincia del origen o la deriva del CP / código municipal."""
+    fuente: str, row: dict[str, Any], cp: str | None, municipio_codigo: str | None, source_id: str
+) -> tuple[str | None, str | None, list[Incidencia]]:
+    """Provincia del origen o, si falta o no existe, derivada del CP reparado / código INE.
+
+    Si el origen trae provincia y el CP o el municipio apuntan a otra, se avisa
+    (error semántico): no se sabe cuál de los dos datos es el correcto.
+    """
 
     mapping = MAPPINGS[fuente]
-    codigo = _digits(_pick(row, mapping["provincia_codigo"]))
-    nombre = _text(_pick(row, mapping["provincia_nombre"]))
-    if codigo:
-        codigo = codigo.zfill(2)[:2]
+    incidencias: list[Incidencia] = []
+    origen = _text(_pick(row, mapping["provincia_codigo"]))
+    nombre_origen = _text(_pick(row, mapping["provincia_nombre"]))
+    digits = _digits(origen)
+    codigo = digits.zfill(2) if digits and len(digits) <= 2 else None
+    if codigo not in PROVINCIAS_CODIGO_NOMBRE:
+        codigo = _codigo_provincia_por_nombre(nombre_origen)
+
+    derivadas = {
+        "código postal": (cp, _prefijo_provincia(cp)),
+        "código de municipio": (municipio_codigo, _prefijo_provincia(municipio_codigo)),
+    }
     if codigo is None:
-        for candidato in (localidad_codigo, cp):
-            digits = _digits(candidato)
-            if digits and len(digits) >= 2 and digits[:2] in PROVINCIAS_CODIGO_NOMBRE:
-                codigo = digits[:2]
-                break
-    if codigo and not nombre:
-        nombre = PROVINCIAS_CODIGO_NOMBRE.get(codigo)
-    if codigo is None and nombre:
-        buscado = normalize_key(nombre)
-        for code, name in PROVINCIAS_CODIGO_NOMBRE.items():
-            if normalize_key(name) == buscado:
-                codigo = code
-                break
-    return codigo, nombre
+        codigo = next((prov for _, prov in derivadas.values() if prov), None)
+        propia = campo_propio(fuente, "provincia_codigo") or campo_propio(fuente, "provincia_nombre")
+        if codigo and propia:
+            incidencias.append(
+                Incidencia(
+                    mensaje=f"Provincia '{origen or nombre_origen or ''}' vacía o inexistente: "
+                    f"se deriva {codigo}",
+                    severidad="reparado", source_id=source_id, campo="provincia",
+                )
+            )
+    else:
+        for etiqueta, (valor, prov) in derivadas.items():
+            if prov and prov != codigo:
+                incidencias.append(
+                    Incidencia(
+                        mensaje=f"El {etiqueta} {valor} no corresponde a la provincia {codigo}",
+                        severidad="aviso", source_id=source_id, campo="provincia",
+                    )
+                )
+    nombre = PROVINCIAS_CODIGO_NOMBRE.get(codigo) if codigo else None
+    return codigo, nombre, incidencias
 
 
 def _coordenadas(
@@ -216,6 +275,19 @@ def _validas(lat: float | None, lon: float | None) -> bool:
     return -90 <= lat <= 90 and -180 <= lon <= 180
 
 
+def clave_duplicado(nombre: str | None, direccion: str | None) -> str:
+    """Nombre + dirección normalizados: dos filas con la misma clave son probables duplicados."""
+
+    return f"{normalize_key(nombre or '')}|{normalize_key(direccion or '')}"
+
+
+def _hash_estable(nombre: str | None, direccion: str | None, localidad: str | None) -> str:
+    """Último recurso como source_id: no depende de la posición de la fila."""
+
+    clave = "|".join(normalize_key(parte or "") for parte in (nombre, direccion, localidad))
+    return "h-" + hashlib.sha1(clave.encode("utf-8")).hexdigest()[:16]
+
+
 def build_entidad(
     fuente: str, row: dict[str, Any], index: int
 ) -> tuple[dict[str, Any] | None, list[Incidencia]]:
@@ -228,8 +300,12 @@ def build_entidad(
     mapping = MAPPINGS[fuente]
     incidencias: list[Incidencia] = []
 
-    source_id = _text(_pick(normalized, mapping["source_id"])) or f"{fuente}-{index}"
     nombre = _text(_pick(normalized, mapping["nombre"]))
+    direccion = _address(fuente, normalized)
+    localidad_nombre = _text(_pick(normalized, mapping["localidad_nombre"]))
+    source_id = _text(_pick(normalized, mapping["source_id"])) or _hash_estable(
+        nombre, direccion, localidad_nombre
+    )
     if not nombre:
         incidencias.append(
             Incidencia(
@@ -242,11 +318,16 @@ def build_entidad(
         return None, incidencias
 
     cod_entidad = _text(_pick(normalized, mapping["cod_entidad"]))
-    localidad_codigo = _text(_pick(normalized, mapping["localidad_codigo"]))
-    localidad_nombre = _text(_pick(normalized, mapping["localidad_nombre"]))
+    municipio_codigo = _text(_pick(normalized, mapping["localidad_codigo"]))
     cp, cp_incidencias = _codigo_postal(fuente, normalized, source_id)
     incidencias.extend(cp_incidencias)
-    provincia_codigo, provincia_nombre = _provincia(fuente, normalized, cp, localidad_codigo)
+    provincia_codigo, provincia_nombre, prov_incidencias = _provincia(
+        fuente, normalized, cp, municipio_codigo, source_id
+    )
+    incidencias.extend(prov_incidencias)
+    localidad_codigo = municipio_codigo or cp
+    ambito, ambito_incidencias = _ambito(fuente, normalized, source_id)
+    incidencias.extend(ambito_incidencias)
 
     longitud, latitud, convertida = _coordenadas(fuente, normalized)
     if convertida:
@@ -272,8 +353,8 @@ def build_entidad(
         "source_id": source_id,
         "cod_entidad": cod_entidad,
         "nombre": nombre,
-        "ambito": _ambito(fuente, normalized),
-        "direccion": _address(fuente, normalized),
+        "ambito": ambito,
+        "direccion": direccion,
         "codigo_postal": cp,
         "longitud": longitud,
         "latitud": latitud,

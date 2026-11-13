@@ -69,7 +69,7 @@ def _imprimir_reporte(reporte: PipelineReport) -> None:
     print(f"  fichero     : {reporte.fichero}")
     print(f"  registros   : {reporte.total}")
     print(f"  correctos   : {reporte.correctos} (con reparaciones: {reporte.reparados})")
-    print(f"  descartados : {reporte.erroneos}")
+    print(f"  descartados : {reporte.erroneos} (duplicados: {reporte.duplicados})")
     print(
         f"  incidencias : {len(errores)} errores, {len(reparados)} reparaciones, "
         f"{len(avisos)} avisos"
