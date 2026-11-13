@@ -1,18 +1,13 @@
 # Guía de la demo (Entrega 1)
 
-Guion de 10 minutos para enseñar el ETL. Todos los comandos se ejecutan desde
-`backend/` con el entorno virtual activado.
+Guion de unos 12 minutos. Los comandos se ejecutan desde `backend/` con el
+entorno virtual activado. La arquitectura que se defiende está en
+[`arquitectura.md`](arquitectura.md).
 
-## Antes de la demo (5 minutos)
+## Antes de la demo
 
-1. Activa el entorno e instala dependencias si hace falta:
-
-   ```powershell
-   .\.venv\Scripts\Activate.ps1
-   pip install -r backend\requirements.txt
-   ```
-
-2. Comprueba que están los tres datasets en `data/raw/` (no se versionan):
+1. Dependencias: `pip install -r backend\requirements.txt`.
+2. Datasets en `data/raw/` (no se versionan):
 
    ```
    data/raw/canarias/datos-abiertos-csv-segundo-trimestre26.json
@@ -20,145 +15,125 @@ Guion de 10 minutos para enseñar el ETL. Todos los comandos se ejecutan desde
    data/raw/valenciana/entidades_CV.csv
    ```
 
-3. Comprueba que los tests pasan (desde la raíz del repo):
-
-   ```powershell
-   python -m pytest -q
-   ```
-
-   Debe mostrar `17 passed`.
-
-4. Ten abierta esta guía y una terminal en `backend/`.
+3. Tests desde la raíz: `python -m pytest -q` → `45 passed`.
+4. Para la geocodificación hace falta Edge (por defecto), Chrome o Firefox
+   (`$env:GEOCODER_NAVEGADOR="chrome"`). Hazla una vez antes para tener la caché
+   en `data/warehouse/geocache.json`.
+5. Dos terminales en `backend/`: una para los servicios y otra para el CLI.
 
 ## Guion
 
 ### 1. Contexto (30 s)
 
-> "La entrega 1 es el ETL: leemos los ficheros de las tres administraciones,
-> los mapeamos a un esquema global común y los dejamos en un almacén propio con
-> un informe de incidencias. La API y el frontend son de la entrega 2."
+> "Leemos tres fuentes en formatos distintos a través de un wrapper REST por
+> fuente, las mapeamos al esquema global, validamos y reparamos, y cargamos en
+> nuestro almacén con un informe de incidencias."
 
-### 2. Carga completa (2 min)
+### 2. Servicios (2 min) — terminal 1
+
+```powershell
+python -m app.servicios
+```
+
+- Arranca 4 procesos: Wrapper_CAN (8101), Wrapper_CAT (8102), Wrapper_CV (8103)
+  y el conversor de coordenadas (8100).
+- Abrir `http://127.0.0.1:8102/docs` → `GET /registros` → *Try it out* con
+  `limit=2`: **el XML de Catalunya sale como JSON**, paginado (`total`, `offset`).
+- Abrir `http://127.0.0.1:8100/docs` → `GET /utm` con `x=724558`, `y=4371330`.
+
+### 3. Carga completa (2 min) — terminal 2
 
 ```powershell
 python -m app.cli --todas --reiniciar --muestra 3
 ```
 
-Qué señalar en la salida:
+| Fuente | Registros | Cargadas | Qué señalar |
+| --- | --- | --- | --- |
+| Canarias | 810 | 749 | 61 duplicados por `numero_registro`: la misma entidad aparece en varias áreas; se conserva la primera. 8 provincias `_U` reparadas desde el municipio. Un único aviso «no proporciona código postal». |
+| Catalunya | 765 | 765 | Avisos de email: el export quita los puntos (`gmailcom`) y no se guardan. Un aviso de ámbito por carga. |
+| C. Valenciana | 1697 | 1664 | 1664 coordenadas UTM convertidas por el conversor HTTP. 33 duplicados por `ni_centro` y 7 probables duplicados (mismo nombre y dirección). |
 
-- Cada fuente se procesa con su extractor (`[canarias]`, `[catalunya]`, `[valenciana]`).
-- **Canarias**: 810 registros, 749 entidades (la clave natural evita duplicados
-  entre registros repetidos del origen). 810 avisos: la fuente no publica CP.
-- **Catalunya**: 765 registros y 765 entidades, sin incidencias; el CP se usa
-  además como código de localidad, como indica la hoja de mapping.
-- **Valencia**: 1697 registros y 1697 entidades, 1697 reparaciones porque las
-  coordenadas vienen en UTM y se convierten a WGS84.
-- Al final: **3211 entidades, 624 localidades y 18 provincias** en el almacén.
+Al final: **3178 entidades, 528 localidades, 18 provincias**.
 
-Si se pregunta por los avisos: son datos que la fuente no publica; no impiden la
-carga y quedan registrados.
+### 4. Catálogo de errores (3 min)
 
-### 3. Estado del almacén (1 min)
+Las muestras de `demo/errores/` tienen 12 filas por fuente con los errores del
+enunciado.
 
 ```powershell
-python -m app.cli --resumen --muestra 6
+python -m app.cli --fichero ..\demo\errores\canarias_errores.json
 ```
 
-- Totales por fuente, localidades y provincias.
-- Historial de las últimas cargas con estado `completada`.
-- Muestra de entidades: se ve la normalización (provincia derivada, CP,
-  coordenadas WGS84) y que conviven las tres fuentes en el mismo esquema.
+- Fila sin `denominacion` → **error**, se descarta.
+- `ERE2018CA00001` y `ERE2022TF00012` repetidos → **duplicado**, error.
+- Provincia `99 Desconocida` → **reparado** a 38 desde el municipio.
+- Provincia 38 con municipio `35030` → **aviso semántico**.
 
-### 4. Dataset "nuevo" con otras cabeceras (2 min)
+```powershell
+python -m app.cli --fichero ..\demo\errores\catalunya_errores.xml
+```
 
-El fichero `demo/valencia_headers_alternativos.csv` tiene los mismos datos con
-cabeceras distintas: `denominación`, `domicilio`, `correo electrónico`,
-delimitador `;` y dos centros nuevos.
+- CP `8006` → **reparado** a `08006`, y la provincia sale `08` (antes salía `80`).
+- CP `99033` → **aviso**, se anula (provincia 99 no existe).
+- Campo de teléfono con dos números en líneas distintas → se guardan los dos.
+- Email `juliamargarita@yahooes(personal)` → **aviso**, no se guarda.
+
+```powershell
+python -m app.cli --fichero ..\demo\errores\valenciana_errores.csv
+```
+
+- `POINT (9999999 9999999)` → **error**: fuera de la Comunitat Valenciana.
+- Fila sin `y_25830` → se usa el `WKT`.
+- Dénia con código INE `03063` y provincia València → **aviso semántico**.
+
+### 5. Geocodificación (1 min)
+
+```powershell
+python -m app.cli --fichero ..\demo\errores\canarias_errores.json --geocodificar 3 --muestra 3
+```
+
+- El conversor usa Selenium sobre coordenadas-gps.com; los resultados quedan en
+  caché y la segunda vez no se consulta la web.
+- Si una dirección no se encuentra: coordenadas nulas con **aviso**, la carga sigue.
+
+### 6. Cabeceras alternativas y ambigüedad (1 min)
 
 ```powershell
 python -m app.cli --fichero ..\demo\valencia_headers_alternativos.csv
-```
-
-Qué demostrar:
-
-- **No se indica la fuente**: el CLI la detecta por la cabecera (`[valenciana]`).
-- **No hay cambios de código**: los alias de `mappings.py` resuelven las
-  variantes con acentos y el extractor detecta el `;`.
-- Las coordenadas `x_25830`/`y_25830` se convierten a WGS84 (`reparado`).
-- Las dos entidades se suman a las 3211 anteriores (3213) y sus provincias ya
-  existen en el catálogo (`València` y `Alacant`): se ha integrado un fichero
-  que no estaba en el enunciado sin tocar código.
-
-### 5. Informe de incidencias (2 min)
-
-```powershell
-python -m app.cli --fichero ..\demo\canarias_incidencias.json
-```
-
-Tres filas con tres comportamientos:
-
-| Fila | Qué pasa | Severidad |
-| --- | --- | --- |
-| `DEMO-001` | CP `3500-4` se repara a `35004`; URL sin esquema → `https://` | `reparado` |
-| `DEMO-002` | No tiene nombre: se descarta, pero la carga continúa | `error` |
-| `DEMO-003` | Solo trae nombre de provincia: se resuelve el código (`28`) y se guardan lat/lon | `aviso` (sin CP) |
-
-Resultado: 3 registros, 2 correctos, 1 descartado. **Ninguna fila mala tumba la
-carga**, y todo queda en la tabla `cargas`. El almacén pasa a 3215 entidades.
-
-### 6. Ambigüedad controlada (1 min)
-
-```powershell
 python -m app.cli --fichero ..\demo\ambigua.csv
-```
-
-`demo/ambigua.csv` solo tiene `nombre, municipio, provincia`, que encaja igual de
-bien con las tres fuentes. El CLI **no adivina**: avisa y pide la fuente.
-
-```powershell
 python -m app.cli --fuente canarias --fichero ..\demo\ambigua.csv
 ```
 
-### 7. Tests (1 min)
+- Detecta `valenciana` por la cabecera aunque los nombres de columna cambien.
+- `ambigua.csv` encaja igual con varias fuentes: pide `--fuente`.
+
+### 7. Resumen y tests (1 min)
 
 ```powershell
+python -m app.cli --resumen --muestra 6
 cd ..
 python -m pytest -q
 ```
-
-`17 passed`: extractores, transformación, pipeline idempotente, detección de
-fuente, CSV con BOM, XML con namespace, JSON Lines, alias con acentos y UTM.
-
-### 8. Cierre (30 s)
-
-> "Queda para la entrega 2 la API de carga y consulta, el formulario con mapa y
-> los wrappers de consulta directa. El pipeline y el almacén ya están listos
-> para que la API solo tenga que llamar a `run_pipeline`."
 
 ## Plan B
 
 | Problema | Solución |
 | --- | --- |
-| `data/raw` vacío | Hacer la demo solo con `demo/*.csv` y `demo/*.json`; el resto del guion funciona igual. |
-| `ModuleNotFoundError: pyproj` | `pip install -r backend\requirements.txt` |
-| "Dataset ambiguo" | Añadir `--fuente <canarias|catalunya|valenciana>`. |
-| El almacén está bloqueado | Cerrar otros procesos y repetir, o usar `$env:DATABASE_URL="sqlite:///demo.db"`. |
-| Acentos raros en la consola | `chcp 65001` antes de ejecutar; el CLI ya fuerza UTF-8. |
-| Quieres empezar de cero | `--reiniciar` borra el almacén y lo recrea. |
+| `Wrapper de X no disponible` | Falta la terminal 1: `python -m app.servicios`. |
+| Puerto ocupado | Quedan procesos de otra ejecución: cerrarlos o cambiar `WRAPPER_URLS` / `CONVERSOR_URL`. |
+| La geocodificación no responde | Sin red o sin navegador: la carga sigue con avisos. Enseñar la caché. |
+| `data/raw` vacío | Hacer la demo con `demo/errores/`. |
+| Acentos raros en la consola | `chcp 65001`. |
 
 ## Preguntas que pueden caer
 
-- **¿Por qué SQLite?** No hay servidor que instalar; el almacén es un fichero y
-  cambiar a PostgreSQL es cambiar `DATABASE_URL`.
-- **¿Cómo evitáis duplicados?** Clave natural `(fuente, source_id)` y upsert;
-  recargar actualiza en vez de duplicar.
-- **¿Qué pasa si cambia el formato del fichero?** Se añade un alias en
-  `mappings.py`; los extractores ya toleran BOM, delimitadores, namespaces y
-  JSON Lines.
-- **¿De dónde sale la provincia si la fuente no la trae?** De los dos primeros
-  dígitos del CP o del código INE municipal (tabla de 52 provincias).
-- **¿Qué diferencia hay entre aviso, reparado y error?** Aviso: falta un dato no
-  crítico. Reparado: se corrigió automáticamente. Error: el registro se
-  descarta.
-- **¿Por qué no hay API?** Porque la entrega 1 es "código + demo" del ETL; la API
-  de carga y consulta entra en la entrega 2 según el calendario.
+- **¿Por qué un wrapper por fuente?** Es la arquitectura del enunciado: el ETL
+  solo habla JSON por HTTP y cada fuente puede cambiar de formato sin tocarlo.
+- **¿Cómo evitáis duplicados?** Clave `(fuente, source_id)` con upsert entre
+  cargas, y detección de repetidos y probables duplicados dentro de una carga.
+- **¿Por qué `ni_centro` y no `id` en la C. Valenciana?** `id` es el número de
+  fila de la exportación: cambia al reordenar.
+- **¿Por qué se pierden entidades duplicadas?** El UML permite un ámbito por
+  entidad; la repetición solo aporta otro ámbito y queda en el informe.
+- **Aviso, reparado, error:** aviso = se carga con el dato dudoso anulado o
+  conservado; reparado = se carga corregido; error = se descarta.

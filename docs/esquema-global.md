@@ -1,54 +1,80 @@
 # Esquema global de Busquify
 
-El almacén sigue el diagrama del enunciado 2026-27 y separa las tres entidades del modelo: `entidades`, `localidades` y `provincias`. `cargas` conserva el historial de ejecución del ETL.
+El almacén sigue el UML del enunciado 2026-27: `entidades` →(en_localidad)→
+`localidades` →(en_provincia)→ `provincias`. `cargas` guarda el historial del
+ETL. El diagrama ER y la justificación de las columnas extra están en
+[`arquitectura.md`](arquitectura.md#3-modelo-de-datos).
 
-## Entidades
+## Entidad
 
 | Atributo UML | Columna | Uso |
 | --- | --- | --- |
-| `cod_entidad` | `entidades.cod_entidad` | Código de entidad. Se copia desde Canarias (`numero_registro`) y Valencia (`ni_centro`); si la fuente no lo proporciona se autogenera a partir del id interno. |
-| `nombre` | `entidades.nombre` | Denominación de la entidad. |
-| `ambito` | `entidades.ambito` | Valor de la enumeración oficial definida abajo. |
-| `direccion` | `entidades.direccion` | Dirección ya compuesta o copiada del origen. |
-| `codigo_postal` | `entidades.codigo_postal` | Código postal cuando la fuente lo proporciona. |
-| `longitud`, `latitud` | `entidades.longitud`, `entidades.latitud` | Coordenadas WGS84; se convierten desde UTM cuando la fuente las publica en ese sistema. |
-| `descripcion` | `entidades.descripcion` | Nulo si no hay correspondencia en el origen. |
-| `contacto` | `entidades.contacto` | Teléfono y correo concatenados cuando existen. |
-| `URL` | `entidades.url` | Dirección web de la entidad. |
-| — | `entidades.localidad_codigo` | Clave foránea a `localidades.codigo`. |
-| — | `entidades.provincia_codigo` | Clave foránea a `provincias.codigo`. |
+| `cod_entidad` | `entidades.cod_entidad` | Código de la fuente (Canarias `numero_registro`, C. Valenciana `ni_centro`); si no lo hay (Catalunya), el id interno. |
+| `nombre` | `entidades.nombre` | Obligatorio: sin nombre el registro se descarta. |
+| `ambito` | `entidades.ambito` | `Enum` + `CHECK` con los 12 valores de abajo. |
+| `direccion` | `entidades.direccion` | Compuesta (Canarias) o copiada del origen. |
+| `codigo_postal` | `entidades.codigo_postal` | 5 dígitos; se repara si faltan ceros y se anula si su provincia no existe. |
+| `longitud`, `latitud` | `entidades.longitud`, `entidades.latitud` | WGS84 dentro de la comunidad de la fuente. |
+| `descripcion` | `entidades.descripcion` | Ninguna fuente la publica. |
+| `contacto` | `entidades.contacto` | Teléfonos (9 dígitos) y emails válidos, separados por ` / `. |
+| `URL` | `entidades.url` | Con `https://` si faltaba el esquema. |
+| en_localidad | `entidades.localidad_codigo` | FK a `localidades.codigo`. |
 
-Se guardan además `fuente`, `source_id` y `datos_origen` para identificar la fila fuente, resolver actualizaciones y mantener trazabilidad. La clave única es `(fuente, source_id)`.
+Columnas extra: `fuente`, `source_id` (clave única con `fuente`), `datos_origen`,
+`creado_en`, `actualizado_en`.
 
 ## Localidad y provincia
 
-`localidades(codigo, nombre)` y `provincias(codigo, nombre)` son catálogos referenciados desde cada entidad. Si el dataset no contiene un código oficial de localidad, se usa el código postal tal como indica la hoja de mapping de Catalunya. El código provincial se toma del origen cuando existe y, si no, se deriva del código postal o del código INE municipal con la tabla de provincias.
+- `localidades(codigo, nombre, provincia_codigo → provincias.codigo)`.
+  El código es el **INE municipal** cuando la fuente lo publica (Canarias, C.
+  Valenciana) y **`{provincia}-{nombre normalizado}`** cuando no (Catalunya, p. ej.
+  `08-santcugatdelvalles`). No se usa el CP: un municipio tiene varios.
+- `provincias(codigo, nombre)`: código INE de 2 dígitos y nombre canónico.
+  Se toma del origen si el código existe; si no, del CP reparado o del INE
+  municipal. Si el origen trae provincia y el CP o el municipio apuntan a otra,
+  se registra un aviso semántico.
 
 ## Enumeración `ambito`
 
-`MAYORES`, `DISCAPACIDAD`, `SALUD_MENTAL`, `INFANCIA_Y_JUVENTUD`, `MUJER`, `MIGRACION`, `INCLUSION_SOCIAL`, `EDUCACION_Y_FORMACION`, `EMPLEO_E_INSERCION_LABORAL`, `SALUD_Y_ATENCION_SOCIOSANITARIA`, `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` y `CULTURA_Y_DESARROLLO_COMUNITARIO`.
+`MAYORES`, `DISCAPACIDAD`, `SALUD_MENTAL`, `INFANCIA_Y_JUVENTUD`, `MUJER`,
+`MIGRACION`, `INCLUSION_SOCIAL`, `EDUCACION_Y_FORMACION`,
+`EMPLEO_E_INSERCION_LABORAL`, `SALUD_Y_ATENCION_SOCIOSANITARIA`,
+`VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` y `CULTURA_Y_DESARROLLO_COMUNITARIO`.
 
-## Mappings usados
+## Mappings por fuente
 
-| Busquify | Canarias (JSON) | Catalunya (XML) | Valencia (CSV) |
+| Busquify | Canarias (JSON) | Catalunya (XML) | C. Valenciana (CSV) |
 | --- | --- | --- | --- |
-| `cod_entidad` | `numero_registro` | Autogenerado | `ni_centro` |
+| `source_id` | `numero_registro` | `n_mero_registre` | `ni_centro` (no `id`: es el correlativo de la exportación) |
+| `cod_entidad` | `numero_registro` | Id interno autogenerado | `ni_centro` |
 | `nombre` | `denominacion` | `nom_de_l_entitat` | `nombre` |
-| `ambito` | `area_nombre`, mapeado a la enumeración | Constante `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` | `sector`, normalizado a la enumeración |
-| `direccion` | Concatenación de tipo, vía, número y complemento; `_U` se omite | `adre_a` | `domici` |
-| `codigo_postal` | Sin correspondencia | `codi_postal` | Sin correspondencia |
-| `localidad` | `direccion_municipio_id`, `direccion_municipio_nombre` | CP como código; `municipi` como nombre | `cod_ine_mun`, `municipio` |
-| `provincia` | `direccion_provincia_id`, `direccion_provincia_nombre` | Dos primeros dígitos del CP; nombre derivado | Dos primeros dígitos del código INE; nombre normalizado |
-| `longitud`, `latitud` | Nulos | Nulos | Conversión desde `x_25830`, `y_25830` a WGS84 |
-| `descripcion` | Nulo | Nulo | Nulo |
-| `contacto` | `telefono_1`, `telefono_2`; `_U` se omite | Teléfono fijo/móvil y correo concatenados | `telefono` y `email` concatenados |
-| `URL` | `pagina_web`; `_U` se omite | `web` | Sin correspondencia |
+| `ambito` | `area_nombre` → enumeración | Sin correspondencia: `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` (aviso por carga) | `sector` → enumeración |
+| `direccion` | `direccion_tipo_via` + `direccion_nombre_via` + `direccion_numero` + `direccion_complemento` (`_U` se omite) | `adre_a` | `domici` |
+| `codigo_postal` | Sin correspondencia (aviso por carga) | `codi_postal` (reparado a 5 dígitos) | Sin correspondencia (aviso por carga) |
+| Localidad (código) | `direccion_municipio_id` | `08-` + `municipi` normalizado (provincia del CP) | `cod_ine_mun` |
+| Localidad (nombre) | `direccion_municipio_nombre` | `municipi` | `municipio` |
+| Provincia | `direccion_provincia_id` / `direccion_provincia_nombre`; si es `_U` o `99`, del INE municipal | Dos primeros dígitos del CP reparado | `provincia` (`València/Valencia` → `46`); si no, INE municipal |
+| `longitud`, `latitud` | Nulas; geocodificadas con `--geocodificar` | Nulas; geocodificadas con `--geocodificar` | `x_25830`, `y_25830` (o `WKT`) UTM huso 30 → WGS84 vía el conversor |
+| `descripcion` | Nula | Nula | Nula |
+| `contacto` | `telefono_1`, `telefono_2` | `tel_fon`, `tel_fon_m_bil`, `correu_electr_nic` | `telefono`, `email` |
+| `URL` | `pagina_web` | `web` | Sin correspondencia |
 
-Las definiciones ejecutables están en `backend/app/etl/mappings.py` y `backend/app/etl/transform.py`. El CLI (`python -m app.cli`) procesa los datasets y las cargas usan upsert por `(fuente, source_id)`.
+### Ámbitos de origen
 
-Además de los campos de la tabla, cada atributo admite alias genéricos y variantes
-con o sin acentos (`C.P.`, `codigo_postal`, `codi_postal`; `adreça`, `adre_a`).
-Para incorporar un dataset homólogo basta con añadir sus cabeceras a la lista de
-alias de la fuente correspondiente; el resto del pipeline no cambia.
+| Canarias `area_nombre` | C. Valenciana `sector` | Ámbito |
+| --- | --- | --- |
+| Tercera Edad | PERSONAS MAYORES | `MAYORES` |
+| Discapacidad, Centros Ocupacionales | PERSONAS CON DISCAPACIDAD | `DISCAPACIDAD` |
+| — | PERSONAS CON ENFERMEDAD MENTAL | `SALUD_MENTAL` |
+| Menores Y Juventud | INFANCIA | `INFANCIA_Y_JUVENTUD` |
+| Mujer | MUJERES | `MUJER` |
+| — | PERSONAS MIGRANTES | `MIGRACION` |
+| Exclusión Social | POBLACIÓN EN GENERAL Y COLECTIVOS SOCIALMENTE DESFAVORECIDOS | `INCLUSION_SOCIAL` |
+| Drogodependencia | — | `SALUD_Y_ATENCION_SOCIOSANITARIA` |
+| Varios, Voluntariado | — | `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` |
+| Cualquier otro valor | Cualquier otro valor | `INCLUSION_SOCIAL` (reparado, con el valor original) |
 
-El estado de una carga será `fallida` cuando termine de procesar registros pero no consiga importar ninguno; así el historial no presenta como éxito una carga con cero entidades válidas.
+Además de estos campos, cada atributo admite alias genéricos con o sin acentos
+(`C.P.`, `codigo_postal`, `codi_postal`; `adreça`, `adre_a`). Para un dataset
+homólogo basta con añadir sus cabeceras a la lista de alias de su fuente en
+`backend/app/etl/mappings.py`.
