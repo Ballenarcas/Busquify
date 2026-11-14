@@ -5,11 +5,12 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from ..geo.geocoder import get_geocodificador
 from ..models import CargaEjecucion
+from ..wrappers import get_wrapper
 from .extractors import get_extractor
 from .loader import upsert_entidad
 from .report import PipelineReport
-from .transform import build_entidad
 
 FUENTES_SOPORTADAS = ("canarias", "catalunya", "valenciana")
 
@@ -25,15 +26,24 @@ def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
     report.ejecucion_id = ejecucion.id
 
     try:
+        wrapper = get_wrapper(fuente)
         extractor = get_extractor(fuente)
-        for index, row in enumerate(extractor.extract(path), start=1):
-            report.total += 1
-            entidad, incidencias = build_entidad(fuente, row, index)
-            report.incidencias.extend(incidencias)
 
-            has_error = any(item.severidad == "error" for item in incidencias)
-            has_repair = any(item.severidad == "reparado" for item in incidencias)
-            if entidad is None or has_error:
+        # 1. Wrapper: formato de origen -> JSON (sintáctico)
+        registros = wrapper.a_json(path)
+        report.total = len(registros)
+
+        # 2. Duplicados (solo CAN hace algo; en CV y CAT devuelve la lista igual)
+        registros = extractor.preparar(registros, report)
+        report.duplicados = report.total - len(registros)
+
+        # 3. Extractor: JSON -> esquema global (semántico)
+        for registro in registros:
+            antes = len(report.incidencias)
+            entidad = extractor.extraer(registro, report)
+            nuevas = report.incidencias[antes:]      # incidencias de ESTE registro
+
+            if entidad is None or any(i.severidad == "error" for i in nuevas):
                 report.erroneos += 1
                 continue
 
@@ -42,15 +52,12 @@ def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
                     upsert_entidad(session, entidad)
             except Exception as exc:
                 report.erroneos += 1
-                report.add(
-                    mensaje=f"No se pudo guardar la entidad: {exc}",
-                    severidad="error",
-                    source_id=entidad["source_id"],
-                )
+                report.add(mensaje=f"No se pudo guardar la entidad: {exc}",
+                           severidad="error", source_id=entidad["source_id"])
                 continue
 
             report.correctos += 1
-            if has_repair:
+            if any(i.severidad == "reparado" for i in nuevas):
                 report.reparados += 1
 
         ejecucion.estado = "fallida" if report.total and not report.correctos else "completada"
@@ -61,12 +68,14 @@ def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
         if ejecucion is not None:
             ejecucion.estado = "fallida"
     finally:
+        get_geocodificador().guardar()  # Persistir la caché de geocodificación aunque la carga falle.
         ejecucion = session.get(CargaEjecucion, report.ejecucion_id) if ejecucion else None
         if ejecucion is not None:
             ejecucion.total = report.total
             ejecucion.correctos = report.correctos
             ejecucion.reparados = report.reparados
             ejecucion.erroneos = report.erroneos
+            ejecucion.duplicados = report.duplicados
             ejecucion.incidencias = json.dumps(
                 [asdict(item) for item in report.incidencias], ensure_ascii=False
             )

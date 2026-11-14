@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     raw_data_dir: Path = DATA_DIR / "raw"
     warehouse_dir: Path = DATA_DIR / "warehouse"
     coordinates_service_url: str | None = None
+    # Geocodificación (paso 4). GEOCODIFICACION_ACTIVA=false la desactiva (tests, cargas sin red):
+    # entonces solo se usa lo que ya esté en la caché.
+    geocodificacion_activa: bool = True
+    nominatim_url: str = "https://nominatim.openstreetmap.org"
+    geocache_path: Path = DATA_DIR / "cache" / "geocode.json"
     cors_origins: list[str] = ["*"]
 
     @property

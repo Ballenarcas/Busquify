@@ -41,7 +41,20 @@ Busca la dirección de una entidad en OpenStreetMap y guarda sus coordenadas en 
 
 ### `POST /api/load/{fuente}`
 
-`fuente`: `canarias`, `catalunya` o `valenciana`. Cuerpo `multipart/form-data` con el campo `file`. La carga aplica el mapping de la fuente al esquema global y devuelve un informe de registros correctos, reparados y erróneos.
+`fuente`: `canarias`, `catalunya` o `valenciana`. Cuerpo `multipart/form-data` con el campo `file`.
+
+Guarda el fichero en `data/raw/{fuente}/`, lo pasa por el wrapper y el extractor de la fuente y carga el almacén. Responde con el informe:
+
+| Campo | Descripción |
+| --- | --- |
+| `total` | Registros leídos del fichero. |
+| `correctos` | Registros guardados (incluye los reparados). |
+| `reparados` | Registros guardados con al menos un valor corregido. |
+| `erroneos` | Registros descartados. |
+| `duplicados` | Registros repetidos en el fichero (fusionados o ignorados). |
+| `incidencias` | Lista de `{source_id, campo, severidad, mensaje}` con severidad `error`, `reparado` o `aviso`. |
+
+Se cumple `total = correctos + erroneos + duplicados`. Recargar el mismo fichero actualiza las entidades sin duplicarlas.
 
 ### `GET /api/load/runs`
 
@@ -49,6 +62,14 @@ Historial de cargas, ordenado de más reciente a más antigua. Parámetro `limit
 
 ## Wrappers
 
-### `GET /api/wrappers/{fuente}/search`
+### `POST /api/wrappers/{fuente}`
 
-Endpoint reservado para la consulta directa a la fuente original. Los wrappers de consulta directa aún no están implementados; la búsqueda unificada se hace mediante el almacén.
+Convierte un fichero de la fuente a JSON **sin interpretar sus valores** (transformación sintáctica). Cuerpo `multipart/form-data` con el campo `file`.
+
+| Fuente | Entrada | Salida |
+| --- | --- | --- |
+| `valenciana` | CSV (UTF-8, separador `,`) | Un objeto por fila, con las columnas del CSV como claves. |
+| `catalunya` | XML `<registre_ongd><entitat>…` | Un objeto por `<entitat>`, con los elementos hijos como claves. |
+| `canarias` | JSON (lista de objetos) | La misma lista, tras comprobar su estructura. |
+
+Las celdas o elementos vacíos se devuelven como `null`. Responde `404` si la fuente no existe y `422` si el fichero no se puede leer.

@@ -14,7 +14,10 @@ venv/
 # Datos
 data/warehouse/*.db
 data/warehouse/*.sqlite*
-data/raw/**/*
+# Se ignoran los ficheros subidos por la API de carga, salvo los datasets de referencia.
+# (Hay que re-incluir las carpetas para que funcionen las excepciones de los ficheros.)
+data/raw/**
+!data/raw/*/
 !data/raw/**/.gitkeep
 !data/raw/canarias/datos-abiertos-csv-segundo-trimestre26.json
 !data/raw/catalunya/Entitats_ONGD_pretty.xml

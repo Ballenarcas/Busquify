@@ -45,6 +45,7 @@ def load_source(
         correctos=report.correctos,
         reparados=report.reparados,
         erroneos=report.erroneos,
+        duplicados=report.duplicados,
         incidencias=[IncidenciaOut.model_validate(item) for item in report.incidencias],
     )
 

@@ -11,15 +11,15 @@ class EntidadOut(BaseModel):
     fuente: str
     source_id: str
     nombre: str
-    cod_entidad: str
+    cod_entidad: int
     ambito: str
     direccion: str | None = None
     codigo_postal: str | None = None
     contacto: str | None = None
     url: str | None = None
-    localidad_codigo: str | None = None
+    localidad_codigo: int | None = None
     localidad_nombre: str | None = None
-    provincia_codigo: str | None = None
+    provincia_codigo: int | None = None
     provincia_nombre: str | None = None
     descripcion: str | None = None
     latitud: float | None = None
@@ -50,6 +50,7 @@ class CargaOut(BaseModel):
     correctos: int
     reparados: int
     erroneos: int
+    duplicados: int = 0
     incidencias: list[IncidenciaOut]
 
 
@@ -66,3 +67,4 @@ class CargaResumen(BaseModel):
     correctos: int
     reparados: int
     erroneos: int
+    duplicados: int = 0

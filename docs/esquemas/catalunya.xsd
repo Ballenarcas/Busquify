@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Esquema inferido de la fuente de Catalunya:
+  "Entitats inscrites en el Registre d'organitzacions no governamentals per al desenvolupament (ONGD)".
+  Fichero analizado: Entitats_ONGD_pretty.xml (765 registros).
+
+  Es un esquema DESCRIPTIVO: valida el fichero tal y como llega, con sus defectos.
+  Las anomalías detectadas se documentan en cada elemento y se tratan en el extractor, no aquí.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:element name="registre_ongd">
+    <xs:annotation><xs:documentation>Raíz del documento. Contiene una lista de entidades.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="entitat" type="TEntitat" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- Un registro. Los 11 elementos aparecen siempre y en este orden; pueden venir vacíos (<web/>). -->
+  <xs:complexType name="TEntitat">
+    <xs:sequence>
+      <xs:element name="n_mero_registre" type="TNumeroRegistre">
+        <xs:annotation><xs:documentation>Número de inscripción en el registro. Único en el fichero. Puede llevar punto de millares ("1.005").</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="nom_de_l_entitat" type="TTextoObligatorio">
+        <xs:annotation><xs:documentation>Nombre de la entidad. ANOMALÍA: llega sin espacios ("AccióSolidàriadelVallès").</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="naturalesa" type="TNaturalesa">
+        <xs:annotation><xs:documentation>Forma jurídica. 12 valores, también sin espacios.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="cif_entitat" type="TCifOpcional">
+        <xs:annotation><xs:documentation>CIF. Vacío en 83 registros.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="adre_a" type="TTextoObligatorio">
+        <xs:annotation><xs:documentation>Dirección postal (vía, número, piso). ANOMALÍA: sin espacios ("PladelVinyet,9BlocDbaixos").</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="codi_postal" type="TCodigoPostal">
+        <xs:annotation><xs:documentation>Código postal. Siempre 5 dígitos. ANOMALÍAS: "00800" (Vilanova i la Geltrú, debería ser 08800) y "28003" (Madrid, fuera de Catalunya).</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="municipi" type="TTextoObligatorio">
+        <xs:annotation><xs:documentation>Municipio (113 distintos). ANOMALÍA: sin espacios ("SantCugatdelVallès").</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="tel_fon" type="xs:string">
+        <xs:annotation><xs:documentation>Teléfono fijo. Vacío en 221. Puede contener varios números separados por salto de línea o "/".</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="tel_fon_m_bil" type="xs:string">
+        <xs:annotation><xs:documentation>Teléfono móvil. Vacío en 212. Puede contener varios números separados por salto de línea.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="correu_electr_nic" type="xs:string">
+        <xs:annotation><xs:documentation>Correo electrónico. Vacío en 35. ANOMALÍA: el dominio ha perdido los puntos ("gmailcom"); solo 79 de 728 los conservan.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="web" type="xs:string">
+        <xs:annotation><xs:documentation>Página web. Vacía en 154. ANOMALÍA: ninguna de las 611 URL conserva los puntos ("http://wwwigmancat").</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:simpleType name="TNumeroRegistre">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9]{1,3}(\.[0-9]{3})*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="TTextoObligatorio">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="TCodigoPostal">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9]{5}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="TCifOpcional">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="([A-Z0-9][0-9]{7}[A-Z0-9])?"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="TNaturalesa">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Associació"/>
+      <xs:enumeration value="AssociacióEstatal"/>
+      <xs:enumeration value="Cooperativa"/>
+      <xs:enumeration value="DelegacióAssociació"/>
+      <xs:enumeration value="DelegacióAssociacióEstatal"/>
+      <xs:enumeration value="DelegacióAutonòmica"/>
+      <xs:enumeration value="DelegacióFundació"/>
+      <xs:enumeration value="DelegacióFundacióNacional"/>
+      <xs:enumeration value="EntitatReligiosa"/>
+      <xs:enumeration value="Federació"/>
+      <xs:enumeration value="Fundació"/>
+      <xs:enumeration value="FundacióEstatal"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+</xs:schema>

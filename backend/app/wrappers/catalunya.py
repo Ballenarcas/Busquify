@@ -1,4 +1,4 @@
-from typing import Any
+import xml.etree.ElementTree as ET
 
 from .base import Wrapper
 
@@ -6,7 +6,9 @@ from .base import Wrapper
 class CatalunyaWrapper(Wrapper):
     fuente = "catalunya"
 
-    def search(self, **filters: Any) -> list[dict[str, Any]]:
-        raise NotImplementedError(
-            "TODO: implementar el wrapper del Registre d'ONGD de Catalunya"
-        )
+    def a_json(self, path):
+        raiz = ET.parse(path).getroot()
+        return [
+            {campo.tag: (campo.text or "").strip() or None for campo in entitat}
+            for entitat in raiz.findall("entitat")
+        ]

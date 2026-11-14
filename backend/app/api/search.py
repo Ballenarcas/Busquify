@@ -3,7 +3,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_session
-from ..models import Entidad
+from ..models import Entidad, Localidad, Provincia
 from ..schemas import PaginatedEntidades
 
 router = APIRouter(prefix="/search", tags=["Búsqueda"])
@@ -24,9 +24,9 @@ def _apply_filters(
     if q:
         stmt = stmt.where(Entidad.nombre.ilike(f"%{q}%"))
     if localidad:
-        stmt = stmt.where(Entidad.localidad_nombre.ilike(f"%{localidad}%"))
+        stmt = stmt.where(Entidad.localidad.has(Localidad.nombre.ilike(f"%{localidad}%")))
     if provincia:
-        stmt = stmt.where(Entidad.provincia_nombre.ilike(f"%{provincia}%"))
+        stmt = stmt.where(Entidad.localidad.has(Localidad.provincia.has(Provincia.nombre.ilike(f"%{provincia}%"))))
     if ambito:
         stmt = stmt.where(Entidad.ambito.ilike(f"%{ambito}%"))
     if codigo_postal:
