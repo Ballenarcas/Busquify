@@ -90,8 +90,17 @@ class ValencianaExtractor(Extractor):
 
         # E.longitud / E.latitud
         latitud, longitud = self._coordenadas(registro, inc)
-        # E.código_postal: el origen no lo tiene -> geocodificación inversa de las coordenadas
-        cp = comun.codigo_postal_por_coordenadas(inc, latitud, longitud, provincia_codigo)
+        localidad_nombre = comun.municipio_por_codigo(cod_ine) or comun.texto(registro.get("municipio"))
+        if latitud is None:
+            # Coordenadas ausentes o imposibles (p. ej. 9999999): se geocodifica la dirección, como en CAN/CAT.
+            latitud, longitud, cp = comun.geolocalizar(inc, direccion, localidad_nombre, None, provincia_codigo)
+            if latitud is not None:
+                inc.reparado("coordenadas", "Coordenadas obtenidas geocodificando la dirección")
+            if cp:
+                inc.aviso("codigo_postal", f"CP '{cp}' obtenido por geocodificación de la dirección")
+        else:
+            # E.código_postal: el origen no lo tiene -> geocodificación inversa de las coordenadas
+            cp = comun.codigo_postal_por_coordenadas(inc, latitud, longitud, provincia_codigo)
 
         # E.descripción
         tipo = comun.texto(registro.get("tipo_centro"))
@@ -109,7 +118,7 @@ class ValencianaExtractor(Extractor):
             codigo_postal=cp,
             latitud=latitud, longitud=longitud, descripcion=descripcion, contacto=contacto, url=None,
             # L.nombre: nombre oficial del INE por código (igual en todas las fuentes); si no, el del origen.
-            localidad_nombre=comun.municipio_por_codigo(cod_ine) or comun.texto(registro.get("municipio")),
+            localidad_nombre=localidad_nombre,
             provincia_nombre=comun.PROVINCIAS[provincia_codigo],
         )
 

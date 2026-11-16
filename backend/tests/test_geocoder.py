@@ -44,3 +44,12 @@ def test_cache_persistente_evita_repetir_peticiones(tmp_path) -> None:
     # activo=False: si no estuviera en la caché, devolvería None sin hacer ninguna petición.
     g = Geocodificador(ruta, "http://no-se-usa", activo=False)
     assert g.codigo_postal_inverso(39.0, -0.5) == "46001"
+
+
+def test_calle_de_un_barrio_cercano_se_acepta(tmp_path) -> None:
+    g = geocodificador_falso(tmp_path, [
+        respuesta(28.4783, -16.3089, "38207", "La Cuesta"),  # barrio de La Laguna, a ~1 km del centro
+        respuesta(28.4874, -16.3159, None, "La Laguna"),
+    ])
+    r = g.buscar("Calle El Drago 6", "La Laguna", None, "Santa Cruz de Tenerife", "38")
+    assert (r.precision, r.codigo_postal) == ("direccion", "38207") and r.nota

@@ -242,10 +242,14 @@ def telefonos(valores: list[Any], inc: Incidencias) -> list[str]:
         if not valor or valor.strip().upper() in NULOS:
             continue
         for parte in re.split(r"[\n/;,]+", valor):
-            digitos = re.sub(r"\D", "", parte)
+            # Extensión de centralita: '932065910 Ext187' / '932065910(187)' -> se guarda el número.
+            sin_ext = re.sub(r"(?i)\s*(?:ext\.?|extensi[oó]n)\s*\d+\s*$|(?<=\d{9})\s*\(\d{1,4}\)\s*$", "", parte)
+            if sin_ext != parte:
+                inc.reparado("contacto", f"Teléfono con extensión '{parte.strip()}': se guarda '{sin_ext.strip()}'")
+            digitos = re.sub(r"\D", "", sin_ext)
             if not digitos:
                 continue
-            digitos = re.sub(r"^(0034|34)(?=\d{9}$)", "", digitos)
+            digitos = re.sub(r"^(0034|34)+(?=\d{9}$)", "", digitos)  # '(34)+34650393946' -> '650393946'
             trozos = [digitos[i:i + 9] for i in range(0, 18, 9)] if len(digitos) == 18 else [digitos]
             for t in trozos:
                 if re.fullmatch(r"[6789]\d{8}", t):
@@ -259,7 +263,7 @@ def telefonos(valores: list[Any], inc: Incidencias) -> list[str]:
 # ---------------------------------------------------------------------------
 # Email y URL
 # ---------------------------------------------------------------------------
-TLDS = ("info", "com", "org", "cat", "net", "edu", "gob", "es", "eu")
+TLDS = ("info", "com", "org", "cat", "net", "edu", "gob", "coop", "ong", "es", "eu", "fr")
 # \w admite letras con tilde: 'registro@aigües.es' es un dominio internacionalizado válido.
 _RE_EMAIL = re.compile(r"[\w.%+'-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}", re.I)
 
@@ -274,12 +278,48 @@ def poner_punto_tld(host: str) -> str:
     return host
 
 
+def separar_emails(e: str) -> list[str]:
+    """Varios emails en un campo: separados por '/', ';', ',' o espacio, o pegados tras un dominio con punto.
+
+    'a@oliva.esmp@oliva.es' -> ['a@oliva.es', 'mp@oliva.es']. Si el dominio pegado no tiene punto
+    ('x@yahooesy@yahoo.es') no se sabe dónde cortar y se deja entero (se informará como no válido).
+    """
+    partes = [p for p in re.split(r"[/;\s]+|,(?=[^@]*@)", e) if p]
+    if not all("@" in p for p in partes):
+        partes = [re.sub(r"\s+", "", e)]  # 'INFO@VINAROS. ORG' es UN email con espacios sobrantes
+    resultado = []
+    for p in partes:
+        while p.count("@") > 1:
+            m = re.match(rf"[^@]+@[\w-]+(?:\.[\w-]+)*?\.(?:{'|'.join(TLDS)})(?=[\w.'-]+@)", p)
+            if not m:
+                break
+            resultado.append(m.group(0))
+            p = p[m.end():].lstrip(".")
+        resultado.append(p)
+    return resultado
+
+
 def email(valor: Any, inc: Incidencias, relleno: tuple[str, ...] = ()) -> str | None:
-    """Valida el email. Repara el punto perdido del dominio. Los valores de relleno pasan a nulo."""
+    """Valida el email (o los emails, unidos con ' / '). Repara el punto del dominio. El relleno pasa a nulo."""
     e = texto(valor)
     if e is None:
         return None
+    partes = separar_emails(e.strip().lower())
+    if len(partes) > 1:
+        inc.reparado("contacto", f"Varios emails en el mismo campo '{e}': se separan -> {partes}")
+        validos = [v for v in (_un_email(p, inc, relleno) for p in partes) if v]
+        return " / ".join(dict.fromkeys(validos)) or None
+    return _un_email(e, inc, relleno)
+
+
+def _un_email(e: str, inc: Incidencias, relleno: tuple[str, ...]) -> str | None:
     e = e.replace(" ", "").lower()
+    # Nota entre paréntesis pegada al email: 'juliamargarita@yahooes(personal)' -> se quita la nota.
+    nota = re.search(r"\(([^)]*)\)", e)
+    if nota:
+        limpio = re.sub(r"\([^)]*\)", "", e)
+        inc.reparado("contacto", f"Email con la nota '({nota.group(1)})' pegada: se quita -> '{limpio}'")
+        e = limpio
     if e in relleno:
         inc.aviso("contacto", f"Email genérico de relleno '{e}': se descarta")
         return None
@@ -304,14 +344,26 @@ def url(valor: Any, inc: Incidencias) -> str | None:
     if u is None:
         return None
     u = u.replace(" ", "")
+    # Un perfil de red social en vez de web: 'http://@teixpetaniloyant(Instagram)'.
+    if m := re.fullmatch(r"(?:https?://)?@([\w.]+)\((instagram|twitter|x)\)", u, re.I):
+        red = "x.com" if m.group(2).lower() in ("twitter", "x") else "instagram.com"
+        resultado = f"https://www.{red}/{m.group(1)}"
+        inc.reparado("url", f"Perfil de {m.group(2)} '{u}' -> '{resultado}'")
+        return resultado
     esquema, separador, resto = u.partition("://")
     if not separador:
         esquema, resto = "https", u
+    # Esquema repetido: 'http://https://wwwisilcat' -> se queda el último ('https').
+    esquema_repetido = False
+    while m := re.match(r"(https?)://", resto, re.I):
+        esquema, resto, esquema_repetido = m.group(1), resto[m.end():], True
     host, _, ruta = resto.rstrip("/").partition("/")
     nuevo_host = re.sub(r"^www(?!\.)", "www.", poner_punto_tld(host.lower()))
     resultado = f"{esquema.lower()}://{nuevo_host}" + (f"/{ruta}" if ruta else "")
-    if nuevo_host != host.lower():
-        inc.reparado("url", f"URL con puntos perdidos '{u}' -> '{resultado}'")
+    motivos = (["esquema repetido"] if esquema_repetido else []) + \
+              (["puntos perdidos"] if nuevo_host != host.lower() else [])
+    if motivos and "." in nuevo_host:
+        inc.reparado("url", f"URL con {' y '.join(motivos)} '{u}' -> '{resultado}'")
     if "." not in nuevo_host:
         inc.aviso("url", f"URL no válida '{u}': se descarta")
         return None
@@ -358,6 +410,8 @@ def geolocalizar(inc: "Incidencias", direccion: str | None, municipio: str | Non
     if resultado is None:
         inc.aviso("coordenadas", "No se ha podido geocodificar la dirección ni el municipio: sin coordenadas")
         return None, None, None
+    if resultado.nota:
+        inc.aviso("coordenadas", resultado.nota)
     if resultado.precision == "municipio":
         inc.aviso("coordenadas", f"Dirección no encontrada: coordenadas aproximadas del municipio '{municipio}'")
     # El CP de una búsqueda por municipio es el de su centro: solo se usa si se encontró la dirección.

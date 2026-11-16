@@ -7,6 +7,7 @@
 """
 
 import json
+import math
 import re
 import threading
 import unicodedata
@@ -22,6 +23,10 @@ from ..config import get_settings
 
 USER_AGENT = "Busquify-IEI/1.0 (practica universitaria de Integracion e Interoperabilidad)"
 INTERVALO = 1.1  # segundos entre peticiones
+# Una calle encontrada con otro nombre de "ciudad" se acepta si está a menos de esto del centro del
+# municipio: Nominatim etiqueta muchas calles con el barrio o la entidad de población
+# ('La Cuesta' en vez de 'San Cristóbal de La Laguna'), no con el municipio.
+DISTANCIA_MAX_KM = 3.0
 
 
 @dataclass
@@ -30,6 +35,7 @@ class Resultado:
     longitud: float
     codigo_postal: str | None
     precision: str  # "direccion" | "municipio"
+    nota: str | None = None  # aviso para el informe (p. ej. calle aceptada por cercanía)
 
 
 class Geocodificador:
@@ -62,6 +68,7 @@ class Geocodificador:
         elif cp:
             intentos.append(("municipio", {"postalcode": cp, "country": "España"}))
 
+        candidata = None  # calle encontrada con otra "ciudad": se decide al conocer el centro del municipio
         for precision, params in intentos:
             params = {k: v for k, v in params.items() if v}
             datos = self._consultar("search", {**params, "format": "jsonv2", "addressdetails": 1,
@@ -76,7 +83,15 @@ class Geocodificador:
             # Una calle encontrada en OTRO municipio es un falso positivo (calle homónima).
             ciudad = (lugar.get("address") or {}).get("city")
             if precision == "direccion" and municipio and ciudad and not _mismo_municipio(municipio, ciudad):
+                candidata = (lugar, cp_lugar, ciudad)
                 continue
+            if precision == "municipio" and candidata:
+                c_lugar, c_cp, c_ciudad = candidata
+                km = _distancia_km(float(c_lugar["lat"]), float(c_lugar["lon"]), float(lugar["lat"]), float(lugar["lon"]))
+                if km <= DISTANCIA_MAX_KM:
+                    return Resultado(float(c_lugar["lat"]), float(c_lugar["lon"]), c_cp, "direccion",
+                                     nota=f"Calle encontrada en '{c_ciudad}', a {km:.1f} km del centro de "
+                                          f"'{municipio}': se acepta como dirección del municipio")
             return Resultado(float(lugar["lat"]), float(lugar["lon"]), cp_lugar, precision)
         return None
 
@@ -133,6 +148,13 @@ def _mismo_municipio(esperado: str, obtenido: str) -> bool:
     """Comparación tolerante: 'La Laguna' ~ 'San Cristóbal de La Laguna', 'Alacant/Alicante' ~ 'Alicante'."""
     obtenido_k = _clave(obtenido)
     return any(_clave(p) and (_clave(p) in obtenido_k or obtenido_k in _clave(p)) for p in esperado.split("/"))
+
+
+def _distancia_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Distancia en km entre dos puntos (fórmula del haversine)."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0 * math.asin(math.sqrt(a))
 
 
 def _recortar(datos: Any) -> Any:

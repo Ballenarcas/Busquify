@@ -23568,5 +23568,43 @@
 "city": "La Oliva"
 }
 }
+],
+"reverse?addressdetails=1&format=jsonv2&lat=38.354203&lon=-0.482785&zoom=18": {
+"lat": "38.3542712",
+"lon": "-0.4825831",
+"address": {
+"postcode": "03004",
+"city": "Alicante"
+}
+},
+"search?addressdetails=1&city=Barcelona&country=España&countrycodes=es&format=jsonv2&limit=1&postalcode=17012&street=Carrer Llibertat 47": [
+{
+"lat": "41.4006130",
+"lon": "2.1624389",
+"address": {
+"postcode": "08037",
+"city": "Barcelona"
+}
+}
+],
+"search?addressdetails=1&countrycodes=es&format=jsonv2&limit=1&q=Barcelona, Girona, España": [
+{
+"lat": "42.0152535",
+"lon": "3.1916011",
+"address": {
+"postcode": "17130",
+"city": "Torroella de Montgrí"
+}
+}
+],
+"search?addressdetails=1&city=Alacant/Alicante&country=España&countrycodes=es&format=jsonv2&limit=1&street=Av. Antonio Ramos Carratalá 17": [
+{
+"lat": "38.3699022",
+"lon": "-0.4730644",
+"address": {
+"postcode": "03015",
+"city": "Alicante"
+}
+}
 ]
 }

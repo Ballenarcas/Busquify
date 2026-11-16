@@ -93,3 +93,32 @@ def test_municipios_tabla_ine() -> None:
 def test_calle_para_geocodificar() -> None:
     assert comun.calle_para_geocodificar("Calle Lomo La Plana, 28, 2º B") == "Calle Lomo La Plana 28"
     assert comun.calle_para_geocodificar("Calle Doctor Verneau, s/n") == "Calle Doctor Verneau"
+
+
+def test_email_con_nota_entre_parentesis(inc, informe) -> None:
+    assert comun.email("juliamargarita@yahooes(personal)", inc) == "juliamargarita@yahoo.es"
+    assert severidades(informe) == ["reparado", "reparado"]  # nota quitada + punto del dominio
+
+
+def test_url_con_esquema_repetido(inc, informe) -> None:
+    assert comun.url("http://https://wwwisilcat", inc) == "https://www.isil.cat"
+    assert severidades(informe) == ["reparado"]
+
+
+@pytest.mark.parametrize("entrada, esperado", [
+    ("alicia@oliva.esmp@oliva.es", "alicia@oliva.es / mp@oliva.es"),
+    ("administracion@avapace.org/contabilidad@avapace.org", "administracion@avapace.org / contabilidad@avapace.org"),
+    ("info@cicracoop", "info@cicra.coop"),
+    ("hola@ocularisong", "hola@ocularis.ong"),
+])
+def test_varios_emails_y_nuevos_dominios(inc, entrada, esperado) -> None:
+    assert comun.email(entrada, inc) == esperado
+
+
+def test_telefono_con_extension_y_prefijo_repetido(inc) -> None:
+    assert comun.telefonos(["932065910 Ext187", "933570212(230)", "(34)+34650393946"], inc) == [
+        "932065910", "933570212", "650393946"]
+
+
+def test_url_perfil_de_instagram(inc) -> None:
+    assert comun.url("http://@teixpetaniloyant(Instagram)", inc) == "https://www.instagram.com/teixpetaniloyant"
