@@ -26,6 +26,16 @@ class Settings(BaseSettings):
     geocodificacion_activa: bool = True
     nominatim_url: str = "https://nominatim.openstreetmap.org"
     geocache_path: Path = DATA_DIR / "cache" / "geocode.json"
+    # Clasificación del ámbito de las entidades de Catalunya con IA: proveedor 'gemini' (por
+    # defecto, con GEMINI_API_KEY) o 'claude' (con ANTHROPIC_API_KEY). Sin clave o con
+    # CLASIFICACION_IA_ACTIVA=false se usa el ámbito por defecto (o el que ya esté en la caché).
+    clasificacion_ia_proveedor: str = "gemini"
+    gemini_api_key: str | None = None
+    anthropic_api_key: str | None = None
+    clasificacion_ia_activa: bool = True
+    clasificacion_ia_modelo: str | None = None  # None: gemini-3.5-flash / claude-opus-5-5
+    ambito_por_defecto_cat: str = "VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA"
+    ambitos_cache_path: Path = DATA_DIR / "cache" / "ambitos.json"
     cors_origins: list[str] = ["*"]
 
     @property

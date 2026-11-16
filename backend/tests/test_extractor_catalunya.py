@@ -25,9 +25,10 @@ def test_informe_cuadra(carga) -> None:
     assert len(entidades) == 5
 
 
-def test_ambito_constante(carga) -> None:
-    _, e = carga
+def test_ambito_por_defecto_sin_ia(carga) -> None:
+    informe, e = carga
     assert {x.ambito for x in e.values()} == {"VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA"}
+    assert any(i.campo == "ambito" and i.source_id is None for i in informe.incidencias)
 
 
 def test_municipio_restaurado_con_tabla_ine(carga) -> None:

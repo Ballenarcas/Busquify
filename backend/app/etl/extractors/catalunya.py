@@ -2,11 +2,13 @@
 
 from typing import Any
 
+from ..clasificador_ambito import get_clasificador
 from ..report import PipelineReport
 from . import comun
 from .base import Extractor
 
-AMBITO = "VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA"
+# E.ámbito: la fuente no lo trae. Lo elige una IA entre los 12 de comun.AMBITOS
+# (ver app/etl/clasificador_ambito.py); si no se puede, se usa AMBITO_POR_DEFECTO_CAT.
 PROVINCIAS_CAT = ("08", "17", "25", "43")
 
 # E.descripción: dominio cerrado de 'naturalesa' con los espacios restaurados (reparación exacta).
@@ -32,6 +34,46 @@ class CatalunyaExtractor(Extractor):
     def clave(self, registro):
         numero = comun.texto(registro.get("n_mero_registre"))
         return numero.replace(".", "") if numero else None  # '1.005' -> '1005'
+
+    def preparar(self, registros: list[dict[str, Any]], informe: PipelineReport) -> list[dict[str, Any]]:
+        """Quita duplicados y clasifica con IA, en lotes, el ámbito de todas las entidades del fichero."""
+        registros = super().preparar(registros, informe)
+        clasificador = get_clasificador()
+        entidades = [d for d in map(self._datos_ia, registros) if d["nombre"]]
+        if not clasificador.disponible:
+            sin_clasificar = sum(1 for d in entidades if not clasificador.ambito(d["nombre"], d["naturalesa"]))
+            if sin_clasificar:
+                informe.add(mensaje=f"Clasificación de ámbito con IA no disponible (falta la clave de la API o "
+                                    f"CLASIFICACION_IA_ACTIVA=false): {sin_clasificar} entidades sin ámbito en la "
+                                    f"caché reciben '{clasificador.por_defecto}'",
+                            severidad="aviso", campo="ambito")
+            return registros
+        nuevas = clasificador.clasificar(entidades)
+        if nuevas:
+            informe.add(mensaje=f"{nuevas} entidades clasificadas por ámbito con IA ({clasificador.modelo})",
+                        severidad="aviso", campo="ambito")
+        return registros
+
+    @staticmethod
+    def _datos_ia(registro: dict[str, Any]) -> dict[str, str | None]:
+        """Lo que se envía a la IA para elegir el ámbito: nombre, naturaleza jurídica y web."""
+        nombre = comun.texto(registro.get("nom_de_l_entitat"))
+        if nombre and " " not in nombre:
+            nombre = comun.separar_palabras(nombre)
+        naturalesa = comun.texto(registro.get("naturalesa"))
+        return {"nombre": nombre, "naturalesa": NATURALESA.get(naturalesa or "", naturalesa),
+                "web": comun.texto(registro.get("web"))}
+
+    def _ambito(self, registro: dict[str, Any], inc: comun.Incidencias) -> str:
+        clasificador = get_clasificador()
+        datos = self._datos_ia(registro)
+        ambito = clasificador.ambito(datos["nombre"], datos["naturalesa"])
+        if ambito:
+            return ambito
+        if clasificador.disponible:
+            inc.aviso("ambito", f"La IA no ha podido clasificar el ámbito: se asigna "
+                                f"'{clasificador.por_defecto}' por defecto")
+        return clasificador.por_defecto
 
     def extraer(self, registro: dict[str, Any], informe: PipelineReport) -> dict[str, Any] | None:
         source_id = self.clave(registro)
@@ -80,7 +122,7 @@ class CatalunyaExtractor(Extractor):
 
         return comun.nueva_entidad(
             self.fuente, source_id, registro,
-            nombre=nombre, ambito=AMBITO, direccion=direccion, codigo_postal=cp,
+            nombre=nombre, ambito=self._ambito(registro, inc), direccion=direccion, codigo_postal=cp,
             latitud=latitud, longitud=longitud,
             descripcion=descripcion, contacto=contacto, url=comun.url(registro.get("web"), inc),
             localidad_nombre=localidad_nombre,

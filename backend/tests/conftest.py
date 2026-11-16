@@ -11,6 +11,9 @@ os.environ["RAW_DATA_DIR"] = (TEST_DB_DIR / "raw").as_posix()
 # Los tests no hacen peticiones a Nominatim y usan una caché vacía propia.
 os.environ["GEOCODIFICACION_ACTIVA"] = "false"
 os.environ["GEOCACHE_PATH"] = (TEST_DB_DIR / "geocode.json").as_posix()
+# Ni llamadas a la API de IA: el ámbito de Catalunya queda en el valor por defecto.
+os.environ["CLASIFICACION_IA_ACTIVA"] = "false"
+os.environ["AMBITOS_CACHE_PATH"] = (TEST_DB_DIR / "ambitos.json").as_posix()
 
 # Registros REALES de cada fuente + registros erróneos añadidos a propósito (ver cada test).
 FIXTURES = Path(__file__).parent / "fixtures"
