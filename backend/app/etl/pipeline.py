@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from ..geo.geocoder import get_geocodificador
 from ..models import CargaEjecucion
-from ..wrappers import get_wrapper
 from .extractors import get_extractor
 from .loader import upsert_entidad
 from .report import PipelineReport
@@ -26,18 +25,17 @@ def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
     report.ejecucion_id = ejecucion.id
 
     try:
-        wrapper = get_wrapper(fuente)
         extractor = get_extractor(fuente)
 
-        # 1. Wrapper: formato de origen -> JSON (sintáctico)
-        registros = wrapper.a_json(path)
+        # 1. El extractor carga el fichero de origen (CSV, XML o JSON) como lista de diccionarios
+        registros = extractor.cargar(path)
         report.total = len(registros)
 
         # 2. Duplicados (solo CAN hace algo; en CV y CAT devuelve la lista igual)
         registros = extractor.preparar(registros, report)
         report.duplicados = report.total - len(registros)
 
-        # 3. Extractor: JSON -> esquema global (semántico)
+        # 3. Extractor: registro -> esquema global (semántico)
         for registro in registros:
             antes = len(report.incidencias)
             entidad = extractor.extraer(registro, report)

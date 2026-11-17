@@ -16,7 +16,7 @@ Tres administraciones publican registros de entidades del Tercer Sector, cada un
 
 Cada una usa nombres de campo, codificaciones y convenciones distintas, y todas traen errores. El objetivo es un **buscador con apariencia de recurso único**: el usuario busca por nombre, localidad, ámbito o en un mapa sin saber de qué fuente viene cada entidad. Para eso se integran las tres fuentes en un **almacén de datos propio** con un **esquema global** común, y las búsquedas se hacen contra ese almacén.
 
-Este primer entregable cubre la parte de **integración**: esquemas de las fuentes, mappings, wrappers y extractores.
+Este primer entregable cubre la parte de **integración**: esquemas de las fuentes, mappings y extractores (que cargan directamente los ficheros).
 
 ---
 
@@ -58,28 +58,27 @@ Decisiones sobre el almacén:
 
 ---
 
-## 4. La arquitectura: wrapper y extractor
+## 4. La arquitectura: el extractor
 
 ```
- fichero ──► WRAPPER ──► list[dict] ──► EXTRACTOR ──► entidad global ──► LOADER ──► almacén ──► API ──► web
-             sintáctico                  semántico                        códigos
-             (formato)                   (significado)                    autogenerados
+ fichero ──► EXTRACTOR ─────────────────────────────► entidad global ──► LOADER ──► almacén ──► API ──► web
+             cargar(): fichero -> list[dict]                               códigos
+             extraer(): mapping + validación + reparación                  autogenerados
 ```
 
-La frontera más importante del proyecto está entre **wrapper** y **extractor**:
+No hay wrappers: siguiendo la indicación del profesor, **cada extractor carga directamente el fichero de su fuente**. Dentro del extractor hay dos pasos bien separados:
 
-| | Wrapper | Extractor |
+| | `cargar(path)` | `extraer(registro)` |
 | --- | --- | --- |
-| Transformación | **Sintáctica**: cambia el formato. | **Semántica**: interpreta el significado. |
-| Entrada | El fichero (CSV, XML o JSON). | La lista de diccionarios del wrapper. |
-| Salida | `list[dict]` con **los mismos campos y valores** del origen. | Entidades del esquema global e incidencias. |
+| Qué hace | Lee el fichero. | Interpreta el significado y aplica el mapping. |
+| Entrada | El fichero (CSV, XML o JSON). | Un diccionario de la lista que devuelve `cargar`. |
+| Salida | `list[dict]` con **los mismos campos y valores** del origen. | Entidad del esquema global e incidencias. |
 | ¿Sabe qué es `_U`? | No: lo pasa tal cual. | Sí: es "sin dato". |
 | ¿Conoce el esquema global? | No. | Sí: contiene el mapping de su fuente. |
-| Uno por fuente | Sí (`wrappers/`) | Sí (`etl/extractors/`) |
 
-Gracias a esta separación, los tres extractores reciben siempre lo mismo (una lista de diccionarios), venga el dato de un CSV, un XML o un JSON. Además, los wrappers son **servicios** con su propia API (`POST /api/wrappers/{fuente}`), como pide la arquitectura orientada a servicios del enunciado.
+Hay un extractor por fuente (`etl/extractors/`). Como `cargar` devuelve siempre una lista de diccionarios, el resto del proceso es igual venga el dato de un CSV, un XML o un JSON.
 
-El **pipeline** (`etl/pipeline.py`) orquesta: wrapper → detección de duplicados → extractor registro a registro → loader, y cuenta los resultados.
+El **pipeline** (`etl/pipeline.py`) orquesta: `cargar` → detección de duplicados → `extraer` registro a registro → loader, y cuenta los resultados.
 
 ---
 
@@ -105,9 +104,9 @@ Seguimos un registro real de Catalunya, el número **540**.
 </entitat>
 ```
 
-### 5.2 Wrapper de Catalunya → JSON
+### 5.2 El extractor de Catalunya carga el XML
 
-El wrapper convierte el `<entitat>` en un diccionario **sin tocar los valores**:
+`CatalunyaExtractor.cargar` convierte el `<entitat>` en un diccionario **sin tocar los valores**:
 
 ```json
 {"n_mero_registre": "540", "nom_de_l_entitat": "AssociacióLIVEMÈDIAperalesArtsiCulturesenXarxa",
@@ -274,8 +273,7 @@ python -m pytest -v                                                  # tests
 | **Esquema global** | El modelo común Entidad–Localidad–Provincia al que se llevan las tres fuentes. |
 | **Esquema de la fuente** | Estructura de cada dataset, inferida de los ficheros (`docs/esquemas/`). |
 | **Mapping** | La correspondencia atributo global ↔ campo(s) de origen + transformación (`docs/mappings/`). |
-| **Wrapper** | Componente que convierte el formato de una fuente a JSON sin interpretarlo. |
-| **Extractor** | Componente que aplica el mapping de una fuente, valida, repara e informa. |
+| **Extractor** | Componente que carga el fichero de una fuente (`cargar`) y aplica su mapping, valida, repara e informa (`extraer`). |
 | **Clave de carga / `source_id`** | Identificador del registro en su fuente. Sirve para reconocerlo al recargar. |
 | **Código autogenerado** | Identificador que asigna el almacén (`cod_entidad`, código de localidad y de provincia). |
 | **Upsert** | Insertar si no existe y actualizar si ya existe. |

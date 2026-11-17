@@ -1,5 +1,6 @@
 """Extractor de Catalunya (Registre d'ONGD). Mapping: docs/mappings/mapping_CAT.docx"""
 
+import xml.etree.ElementTree as ET
 from typing import Any
 
 from ..clasificador_ambito import get_clasificador
@@ -30,6 +31,14 @@ NATURALESA = {
 
 class CatalunyaExtractor(Extractor):
     fuente = "catalunya"
+
+    def cargar(self, path):
+        """XML: un diccionario por cada <entitat>, con las etiquetas hijas como claves."""
+        raiz = ET.parse(path).getroot()
+        return [
+            {campo.tag: (campo.text or "").strip() or None for campo in entitat}
+            for entitat in raiz.findall("entitat")
+        ]
 
     def clave(self, registro):
         numero = comun.texto(registro.get("n_mero_registre"))

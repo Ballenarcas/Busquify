@@ -19,7 +19,7 @@ uvicorn app.main:app --reload
 
 | Persona | Parte | Qué enseña | Ficheros |
 | --- | --- | --- | --- |
-| 1 | Esquemas y wrappers | Esquemas inferidos; `POST /api/wrappers/catalunya` en Swagger devuelve el JSON tal cual (con `_U`, sin limpiar) | `docs/esquemas/`, `backend/app/wrappers/` |
+| 1 | Esquemas y arquitectura | Esquemas inferidos; el extractor carga directamente cada fichero (`cargar`) sin limpiar valores (`_U` pasa tal cual) | `docs/esquemas/`, `extractors/base.py` |
 | 2 | Comunitat Valenciana | Hoja de mapping CV; ámbito por sector y excepciones por tipo de centro; conversión UTM → WGS84; CP por geocodificación inversa | `mapping_CV.docx`, `extractors/valenciana.py` |
 | 3 | Catalunya | Hoja de mapping CAT; textos sin espacios; municipios con la tabla del INE; email y web sin puntos; CP `00800` | `mapping_CAT.docx`, `extractors/catalunya.py` |
 | 4 | Canarias | Hoja de mapping CAN; ámbito por área y subárea; fusión de duplicados; direcciones repetidas; provincia `_U` | `mapping_CAN.docx`, `extractors/canarias.py` |
@@ -27,8 +27,8 @@ uvicorn app.main:app --reload
 
 ## Desarrollo
 
-1. **Arquitectura (persona 1, 1 min).** Diagrama de `docs/arquitectura.md`: wrapper = sintáctico, extractor = semántico.
-2. **Wrappers (persona 1).** En Swagger, subir `data/raw/catalunya/Entitats_ONGD_pretty.xml` a `POST /api/wrappers/catalunya`.
+1. **Arquitectura (persona 1, 1 min).** Diagrama de `docs/arquitectura.md`: cada extractor carga su fichero (`cargar`) y aplica su mapping (`extraer`); no hay wrappers.
+2. **Carga de ficheros (persona 1).** Enseñar `cargar` en los tres extractores (CSV, XML y JSON) y `python -m pytest tests/test_carga_ficheros.py -v`.
 3. **Mapping + carga en vivo (personas 2, 3 y 4).** Cada uno enseña su hoja y carga su fichero de errores:
 
 ```powershell
@@ -92,11 +92,11 @@ Cada `<entitat>` lleva un comentario con su error.
 
 ## Preguntas probables
 
-**¿Qué diferencia hay entre vuestro wrapper y vuestro extractor?**
-El wrapper solo cambia el formato a JSON y conserva campos y valores. El extractor sabe qué significa cada campo: aplica el mapping, decide que `_U` es nulo, valida y repara.
+**¿Por qué no tenéis wrappers?**
+El profesor nos indicó que no hacían falta: basta con que el extractor cargue el fichero. Dentro del extractor separamos igualmente `cargar` (lee el fichero y conserva campos y valores) de `extraer` (aplica el mapping, decide que `_U` es nulo, valida y repara).
 
-**¿Por qué el wrapper de Canarias casi no hace nada?**
-Porque la fuente ya es JSON. Solo comprueba que es una lista de objetos, para que el extractor reciba siempre lo mismo.
+**¿Por qué la carga de Canarias casi no hace nada?**
+Porque la fuente ya es JSON. Solo comprueba que es una lista de objetos, para que el error sea claro antes de procesar.
 
 **¿Cómo mapeáis "Varios" en Canarias?**
 Por `subarea_id`: por ejemplo, D (Migración) va a MIGRACION y E (culturales) a CULTURA. Se usan los códigos y no los nombres porque son más estables. Ver la hoja `mapping_CAN.docx`.

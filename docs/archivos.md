@@ -1,6 +1,6 @@
 # Busquify archivo por archivo
 
-Qué hace cada archivo, cómo lo hace y **por qué se ha hecho así**, en el orden en que un registro recorre el sistema: fichero de origen → wrapper → extractor → loader → almacén → API → frontend.
+Qué hace cada archivo, cómo lo hace y **por qué se ha hecho así**, en el orden en que un registro recorre el sistema: fichero de origen → extractor (carga + mapping) → loader → almacén → API → frontend.
 
 Cada sección termina con un apartado **«Por qué así»** con las decisiones de diseño y, cuando la hay, la alternativa que se descartó. Son las respuestas a las preguntas «¿y por qué no…?» de la demo.
 
@@ -13,9 +13,8 @@ Para la visión de conjunto, ver [explicacion-general.md](explicacion-general.md
 ```
 data/raw/{fuente}/fichero        (1) datos de origen
         │
-backend/app/wrappers/            (2) formato -> JSON              [sintáctico]
-        │
-backend/app/etl/extractors/      (3) JSON -> esquema global       [semántico]
+backend/app/etl/extractors/      (2) cargar(): fichero -> list[dict]
+                                 (3) extraer(): registro -> esquema global  [semántico]
         │   ├── comun.py             validaciones y reparaciones
         │   ├── geo/coordinates.py   UTM -> WGS84
         │   └── geo/geocoder.py      dirección -> coordenadas / CP
@@ -53,34 +52,28 @@ frontend/                        (8) búsqueda, mapa y carga
 
 ---
 
-## 2. Wrappers: formato → JSON (`backend/app/wrappers/`)
+## 2. Lectura del fichero: `cargar()` en cada extractor
 
-**Idea clave:** un wrapper hace una transformación **sintáctica**. Cambia el formato, pero no interpreta ni limpia los valores: `_U`, `zero@gva.es` o "SantCugatdelVallès" salen tal cual. Todos devuelven lo mismo, una `list[dict]`, de modo que el extractor no sabe ni le importa si el origen era CSV, XML o JSON.
+**Idea clave:** no hay wrappers. Cada extractor carga directamente el fichero de su fuente con `cargar(path)`, que devuelve una `list[dict]` con los mismos campos y valores del origen. Esta lectura no interpreta ni limpia los valores: `_U`, `zero@gva.es` o "SantCugatdelVallès" salen tal cual, y se tratan después en `extraer`.
 
-| Archivo | Qué hace | Cómo |
+| Extractor | Formato | Cómo lee |
 | --- | --- | --- |
-| `base.py` | Define la interfaz `Wrapper` con el método abstracto `a_json(path) -> list[dict]`. | Clase abstracta (`ABC`): cada fuente está obligada a implementarlo. |
-| `valenciana.py` | `ValencianaWrapper`: CSV → JSON. | `csv.DictReader` con `encoding="utf-8-sig"` (quita el BOM para que la primera columna sea `WKT` y no `﻿WKT`) y `newline=""` (respeta los campos entre comillas). Cada fila es un `dict` columna → valor, con `strip()` y las celdas vacías como `None`. |
-| `catalunya.py` | `CatalunyaWrapper`: XML → JSON. | `xml.etree.ElementTree`: busca cada `<entitat>` bajo la raíz `<registre_ongd>` y hace `{hijo.tag: hijo.text}`. Los elementos vacíos (`<web/>`) dan `None`. Los saltos de línea internos (varios teléfonos) se conservan. |
-| `canarias.py` | `CanariasWrapper`: JSON → JSON. | `json.load` y comprobación de que es una **lista de objetos**; si no, `ValueError`. Es casi la identidad porque la fuente ya es JSON, y existe para que las tres fuentes entren igual al extractor. |
-| `__init__.py` | `get_wrapper(fuente)`. | Diccionario `fuente → clase`. Devuelve una instancia, o `None` si la fuente no existe. |
+| `ValencianaExtractor.cargar` | CSV | `csv.DictReader` con `encoding="utf-8-sig"` (quita el BOM para que la primera columna sea `WKT` y no `﻿WKT`) y `newline=""` (respeta los campos entre comillas). Cada fila es un `dict` columna → valor, con `strip()` y las celdas vacías como `None`. |
+| `CatalunyaExtractor.cargar` | XML | `xml.etree.ElementTree`: busca cada `<entitat>` bajo la raíz `<registre_ongd>` y hace `{hijo.tag: hijo.text}`. Los elementos vacíos (`<web/>`) dan `None`. Los saltos de línea internos (varios teléfonos) se conservan. |
+| `CanariasExtractor.cargar` | JSON | `json.load` y comprobación de que es una **lista de objetos**; si no, `ValueError`. |
 
 ### Por qué así
 
-- **Separar wrapper (sintáctico) y extractor (semántico).** Es la arquitectura del enunciado y además tiene ventajas prácticas:
-  - cada pieza se prueba por separado;
-  - si mañana Valencia publicara en JSON, solo cambiaría su wrapper, y el extractor (el mapping) no se tocaría;
-  - una fuente nueva con un formato conocido reutiliza un wrapper.
-- **El wrapper no limpia nada, ni siquiera `_U`.** Decidir que `_U` significa «sin dato» es conocimiento semántico. Si lo hiciera el wrapper, ese conocimiento estaría repartido entre dos sitios. Además, el endpoint del wrapper enseña el dato tal y como llega, lo que sirve para depurar y para enseñar el problema original en la demo.
-- **Salida común `list[dict]` (JSON).** Es el contrato mínimo que entienden los tres extractores, y JSON es también el formato de la API, así que el wrapper se puede exponer como servicio sin conversiones.
-- **El wrapper de Canarias existe aunque la fuente ya sea JSON.** Así las tres fuentes entran igual al pipeline. Además valida la estructura **antes** de procesar: si el fichero no es una lista de objetos, el error es claro y no aparece a mitad de la carga.
-- **Detalles de lectura elegidos por problemas reales del fichero.** `utf-8-sig` porque el CSV trae BOM (si no, la primera columna se llamaría `\ufeffWKT`). `newline=""` porque hay nombres con comillas y comas dentro.
+- **Sin wrappers separados.** Indicación del profesor: basta con que el extractor cargue el fichero. Una capa intermedia que solo cambia de formato no aporta nada en este proyecto, donde cada formato lo usa una única fuente.
+- **Lectura y mapping siguen separados dentro del extractor.** `cargar` solo lee; `extraer` interpreta. Así decidir que `_U` significa «sin dato» está en un único sitio (el mapping), y `cargar` se puede probar por separado (`test_carga_ficheros.py`).
+- **Salida común `list[dict]`.** El pipeline trata igual a las tres fuentes: `cargar` → `preparar` → `extraer`, venga el dato de un CSV, un XML o un JSON.
+- **Canarias valida la estructura al cargar.** Si el fichero no es una lista de objetos, el error es claro y aparece **antes** de procesar, no a mitad de la carga.
+- **Detalles de lectura elegidos por problemas reales del fichero.** `utf-8-sig` porque el CSV trae BOM (si no, la primera columna se llamaría `﻿WKT`). `newline=""` porque hay nombres con comillas y comas dentro.
 - **`ElementTree` y `csv` de la biblioteca estándar.** Los ficheros son pequeños y no hace falta nada más. *Alternativa descartada: lxml o pandas, que añaden dependencias sin aportar nada aquí.*
-- **Un endpoint por wrapper (`POST /api/wrappers/{fuente}`).** El enunciado pide una arquitectura orientada a servicios: cada wrapper es un servicio que se puede usar por separado.
 
 ---
 
-## 3. Extractores: JSON → esquema global (`backend/app/etl/extractors/`)
+## 3. Extractores: registro → esquema global (`backend/app/etl/extractors/`)
 
 **Idea clave:** un extractor hace la transformación **semántica**. Sabe qué significa cada campo de su fuente, aplica **su** hoja de mapping (`docs/mappings/mapping_*.docx`), valida, repara y deja una incidencia por cada cosa que hace.
 
@@ -88,6 +81,7 @@ frontend/                        (8) búsqueda, mapa y carga
 
 | Método | Qué hace | Cómo |
 | --- | --- | --- |
+| `cargar(path)` | Lee el fichero de la fuente como `list[dict]` sin interpretar valores (ver sección 2). | Abstracto: lo implementa cada fuente según su formato. |
 | `clave(registro)` | Devuelve el identificador del registro **en la fuente**: `id` (CV), `n_mero_registre` (CAT), `numero_registro` (CAN). | Cada extractor lo sobrescribe. Es la clave de carga, no el código del almacén. |
 | `preparar(registros, informe)` | Detecta registros repetidos en el fichero **antes** de extraer. | Agrupa por `clave()`. Si un grupo tiene más de una fila, conserva la primera y deja un **aviso** de duplicado, indicando si las filas eran idénticas o distintas. |
 | `extraer(registro, informe)` | Convierte **un** registro a una entidad del esquema global. | Abstracto: lo implementa cada fuente. Devuelve el `dict` para el loader, o `None` si el registro es erróneo. |
@@ -207,7 +201,7 @@ frontend/                        (8) búsqueda, mapa y carga
 
 ### `__init__.py`
 
-`get_extractor(fuente)`: diccionario `fuente → clase`, igual que en los wrappers.
+`get_extractor(fuente)`: diccionario `fuente → clase`. Lanza `ValueError` si la fuente no existe.
 
 ---
 
@@ -257,7 +251,7 @@ Detalles de `geocoder.py`:
 Pasos de `run_pipeline`:
 
 1. Crea una fila en `cargas` con estado `en_curso`.
-2. `wrapper.a_json(path)` → `total = len(registros)`.
+2. `extractor.cargar(path)` → `total = len(registros)`.
 3. `extractor.preparar(...)` → `duplicados = total − len(registros)`.
 4. Por cada registro:
    - recuerda cuántas incidencias había;
@@ -327,7 +321,6 @@ Tablas de `models.py`:
 | Archivo | Endpoints | Cómo |
 | --- | --- | --- |
 | `main.py` | Monta la aplicación. | `lifespan` al arrancar: crea las tablas, `migrate_schema()` y, si el almacén está vacío, carga los tres datasets de `data/raw/`. Registra los routers bajo `/api`, activa CORS y sirve `frontend/` como estático. |
-| `api/wrappers.py` | `POST /api/wrappers/{fuente}` | Guarda el fichero subido en un temporal, llama a `wrapper.a_json` y devuelve el JSON. `404` si la fuente no existe; `422` si no se puede leer. |
 | `api/load.py` | `POST /api/load/{fuente}`, `GET /api/load/runs` | Guarda el fichero en `data/raw/{fuente}/AAAAMMDDhhmmss_nombre`, ejecuta `run_pipeline` y devuelve el informe. `runs` lista el historial de `cargas`. |
 | `api/search.py` | `GET /api/search`, `GET /api/search/geojson` | Construye un `select(Entidad)` con filtros: nombre, ámbito, CP, dirección y fuente con `ilike`; localidad y provincia **a través de las relaciones** (`Entidad.localidad.has(...)`); `bbox` para el mapa. Paginado, o como GeoJSON. |
 | `api/geocode.py` | `GET /api/geocode?query=…`, `POST /api/geocode/entities/{id}` | Geocodificación **bajo demanda** desde el mapa, para entidades que se quedaron sin coordenadas en la carga. Caché en memoria y 1 petición/s. No forma parte del ETL. |
@@ -373,13 +366,13 @@ Swagger, generado automáticamente: `http://127.0.0.1:8000/docs`.
 
 ---
 
-## 10. Tests (`backend/tests/`): 89 tests, sin red
+## 10. Tests (`backend/tests/`): 101 tests, sin red
 
 | Archivo | Qué comprueba |
 | --- | --- |
 | `conftest.py` | Prepara el entorno: base de datos temporal, `RAW_DATA_DIR` vacío (la app no autocarga), geocodificación desactivada con una caché vacía propia, fixtures `sesion` (SQLite en memoria) e `informe`. |
 | `fixtures/` | Registros **reales** de cada fuente, elegidos por su problema concreto, más registros rotos añadidos a propósito. |
-| `test_wrappers.py` | Que los wrappers devuelven los campos del origen sin interpretarlos, y la API de wrappers. |
+| `test_carga_ficheros.py` | Que `cargar` de cada extractor devuelve los campos del origen sin interpretarlos, y que Canarias rechaza un JSON que no es lista. |
 | `test_comun.py` | Cada reparación con casos reales: teléfonos, emails, URL, CP, separación de palabras, artículo pospuesto, tabla del INE. |
 | `test_geocoder.py` | Con un geocodificador falso: descarte de la calle homónima y de otra provincia, y uso de la caché. |
 | `test_extractor_{valenciana,catalunya,canarias}.py` | El mapping atributo por atributo, el ámbito valor por valor, las incidencias esperadas y que el informe cuadra. |

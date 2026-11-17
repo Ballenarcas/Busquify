@@ -43,7 +43,7 @@ Busca la dirección de una entidad en OpenStreetMap y guarda sus coordenadas en 
 
 `fuente`: `canarias`, `catalunya` o `valenciana`. Cuerpo `multipart/form-data` con el campo `file`.
 
-Guarda el fichero en `data/raw/{fuente}/`, lo pasa por el wrapper y el extractor de la fuente y carga el almacén. Responde con el informe:
+Guarda el fichero en `data/raw/{fuente}/`, el extractor de la fuente lo carga y lo transforma al esquema global, y se guarda en el almacén. Responde con el informe:
 
 | Campo | Descripción |
 | --- | --- |
@@ -59,17 +59,3 @@ Se cumple `total = correctos + erroneos + duplicados`. Recargar el mismo fichero
 ### `GET /api/load/runs`
 
 Historial de cargas, ordenado de más reciente a más antigua. Parámetro `limit` (1-200, por defecto 20).
-
-## Wrappers
-
-### `POST /api/wrappers/{fuente}`
-
-Convierte un fichero de la fuente a JSON **sin interpretar sus valores** (transformación sintáctica). Cuerpo `multipart/form-data` con el campo `file`.
-
-| Fuente | Entrada | Salida |
-| --- | --- | --- |
-| `valenciana` | CSV (UTF-8, separador `,`) | Un objeto por fila, con las columnas del CSV como claves. |
-| `catalunya` | XML `<registre_ongd><entitat>…` | Un objeto por `<entitat>`, con los elementos hijos como claves. |
-| `canarias` | JSON (lista de objetos) | La misma lista, tras comprobar su estructura. |
-
-Las celdas o elementos vacíos se devuelven como `null`. Responde `404` si la fuente no existe y `422` si el fichero no se puede leer.

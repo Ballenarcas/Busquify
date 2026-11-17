@@ -1,5 +1,6 @@
 """Extractor de la Comunitat Valenciana (Centros inclusivos). Mapping: docs/mappings/mapping_CV.docx"""
 
+import csv
 import re
 from typing import Any
 
@@ -46,6 +47,14 @@ def _norm(valor: str | None) -> str:
 
 class ValencianaExtractor(Extractor):
     fuente = "valenciana"
+
+    def cargar(self, path):
+        """CSV: un diccionario por fila (columna -> valor); las celdas vacías pasan a None."""
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            return [
+                {k: (v or "").strip() or None for k, v in fila.items()}
+                for fila in csv.DictReader(f, delimiter=",")
+            ]
 
     def clave(self, registro):
         return comun.texto(registro.get("id"))

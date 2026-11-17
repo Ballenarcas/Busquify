@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .api import geocode, health, load, search, wrappers
+from .api import geocode, health, load, search
 from .config import get_settings
 from .db import Base, SessionLocal, engine, migrate_schema
 from .etl.pipeline import FUENTES_SOPORTADAS, run_pipeline
@@ -54,6 +54,5 @@ app.include_router(health.router, prefix=settings.api_prefix)
 app.include_router(search.router, prefix=settings.api_prefix)
 app.include_router(geocode.router, prefix=settings.api_prefix)
 app.include_router(load.router, prefix=settings.api_prefix)
-app.include_router(wrappers.router, prefix=settings.api_prefix)
 
 app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")

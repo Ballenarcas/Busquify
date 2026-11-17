@@ -58,6 +58,6 @@ Resumen:
 | Localidad | Código autogenerado / nombre oficial INE buscado por nombre | Código autogenerado / `municipi` restaurado con la tabla del INE | Código autogenerado / nombre oficial INE por `cod_ine_mun` |
 | Provincia | Código autogenerado / tabla INE por `direccion_provincia_id` (si es `_U`, prefijo del municipio) | Código autogenerado / tabla INE por el prefijo del CP | Código autogenerado / tabla INE por el prefijo de `cod_ine_mun` |
 
-Las definiciones ejecutables están en `backend/app/etl/extractors/` (un extractor por fuente más `comun.py` con las validaciones y reparaciones compartidas). Los wrappers que convierten cada formato a JSON están en `backend/app/wrappers/`. Los datos fuente incluidos se procesan en el primer arranque si el almacén está vacío; cargas posteriores usan upsert por `(fuente, source_id)`.
+Las definiciones ejecutables están en `backend/app/etl/extractors/` (un extractor por fuente más `comun.py` con las validaciones y reparaciones compartidas). Cada extractor carga además el fichero de su fuente (`cargar`). Los datos fuente incluidos se procesan en el primer arranque si el almacén está vacío; cargas posteriores usan upsert por `(fuente, source_id)`.
 
 El estado de una carga será `fallida` cuando termine de procesar registros pero no consiga importar ninguno; así el historial no presenta como éxito una carga con cero entidades válidas.

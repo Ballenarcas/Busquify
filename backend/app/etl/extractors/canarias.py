@@ -1,5 +1,6 @@
 """Extractor de Canarias (Registro de Entidades Colaboradoras). Mapping: docs/mappings/mapping_CAN.docx"""
 
+import json
 import re
 from collections import defaultdict
 from typing import Any
@@ -49,6 +50,14 @@ PROVINCIAS_CANARIAS = ("35", "38")
 
 class CanariasExtractor(Extractor):
     fuente = "canarias"
+
+    def cargar(self, path):
+        """La fuente ya es JSON: solo se comprueba que es una lista de objetos."""
+        with open(path, encoding="utf-8-sig") as f:
+            datos = json.load(f)
+        if not isinstance(datos, list) or not all(isinstance(r, dict) for r in datos):
+            raise ValueError("El JSON de Canarias debe ser una lista de objetos")
+        return datos
 
     def clave(self, registro):
         return comun.texto(registro.get("numero_registro"))

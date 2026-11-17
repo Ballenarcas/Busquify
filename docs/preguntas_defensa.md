@@ -2,10 +2,10 @@
 
 Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (justificación) y **Decisión** (la decisión de diseño que se tomó). Las respuestas están sacadas del código actual de `backend/app`.
 
-> **Antes de la defensa, revisad estos tres puntos.** El código no coincide con lo que se decidió al principio, y es fácil que el profesor lo pregunte:
+> **Antes de la defensa, revisad estos puntos.** El código no coincide con lo que se decidió al principio, y es fácil que el profesor lo pregunte:
 >
 > 1. **Ámbito de Catalunya.** El código (`extractors/catalunya.py`, `AMBITO`) y `docs/esquema-global.md` asignan `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA`. La decisión inicial era `CULTURA_Y_DESARROLLO_COMUNITARIO`. Elegid uno y dejad igual el código, el mapping_CAT y la documentación.
-> 2. **Wrappers.** En Busquify son clases dentro de una sola aplicación FastAPI, con su propio endpoint `POST /api/wrappers/{fuente}`. El pipeline los llama en el mismo proceso, no por HTTP. Si el profesor exige "un servicio por wrapper", la respuesta 12 explica cómo defenderlo.
+> 2. **Sin wrappers.** Por indicación del profesor se han eliminado: cada extractor carga su fichero con `cargar(path)`. Ver la respuesta 12.
 > 3. **Conversor UTM.** `geo/coordinates.py` usa `pyproj`, o un servicio HTTP externo si se configura `COORDINATES_SERVICE_URL`. No es una implementación propia de las fórmulas. Si se acordó hacerlo vosotros, preparad la respuesta 62.
 
 ---
@@ -13,8 +13,8 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ## 1. Arquitectura general (9)
 
 ### 1. ¿Cuál es la arquitectura del sistema?
-- **Respuesta:** Es un integrador ETL que sigue el diagrama del enunciado. Cada fuente (CV en CSV, CAN en JSON, CAT en XML) tiene un wrapper, que convierte el formato a JSON, y un extractor, que aplica el mapping al esquema global, valida, repara y geocodifica. Un loader hace *upsert* en un almacén SQLite (entidades, localidades, provincias y cargas). Encima hay una API FastAPI de búsqueda y carga y un frontend con mapa OpenLayers.
-- **Por qué:** Separa la transformación sintáctica (formato) de la semántica (significado), que es lo que pide el enunciado. Además, el usuario ve un único recurso aunque los datos vengan de tres administraciones.
+- **Respuesta:** Es un integrador ETL que sigue el diagrama del enunciado. Cada fuente (CV en CSV, CAN en JSON, CAT en XML) tiene un extractor, que carga el fichero (`cargar`) y aplica el mapping al esquema global, valida, repara y geocodifica (`extraer`). Un loader hace *upsert* en un almacén SQLite (entidades, localidades, provincias y cargas). Encima hay una API FastAPI de búsqueda y carga y un frontend con mapa OpenLayers.
+- **Por qué:** Dentro de cada extractor se separa la lectura del fichero (`cargar`) de la interpretación (`extraer`). Además, el usuario ve un único recurso aunque los datos vengan de tres administraciones.
 - **Decisión:** Hacer un warehouse materializado (los datos se copian al almacén) en lugar de un mediador que consulte las fuentes en cada búsqueda.
 
 ### 2. ¿Por qué un almacén y no consultar las fuentes en tiempo real?
@@ -28,22 +28,22 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** Stack ligero, que se arranca con un solo `uvicorn app.main:app --app-dir backend`.
 
 ### 4. ¿Cuál es el flujo completo de una carga?
-- **Respuesta:** `run_pipeline` (en `etl/pipeline.py`) sigue estos pasos: (1) crea un registro en `cargas` con estado `en_curso`; (2) el wrapper convierte el fichero en una lista de diccionarios; (3) `extractor.preparar` detecta duplicados; (4) `extractor.extraer` procesa cada registro; (5) `upsert_entidad` guarda cada entidad dentro de un savepoint; (6) se guardan los totales y las incidencias, y se persiste la caché de geocodificación.
+- **Respuesta:** `run_pipeline` (en `etl/pipeline.py`) sigue estos pasos: (1) crea un registro en `cargas` con estado `en_curso`; (2) `extractor.cargar` lee el fichero como una lista de diccionarios; (3) `extractor.preparar` detecta duplicados; (4) `extractor.extraer` procesa cada registro; (5) `upsert_entidad` guarda cada entidad dentro de un savepoint; (6) se guardan los totales y las incidencias, y se persiste la caché de geocodificación.
 - **Por qué:** Cada paso tiene una sola responsabilidad y deja traza en el informe.
-- **Decisión:** Un pipeline común para las tres fuentes. Lo único que cambia por fuente es el wrapper y el extractor.
+- **Decisión:** Un pipeline común para las tres fuentes. Lo único que cambia por fuente es el extractor.
 
-### 5. ¿Qué diferencia hay entre wrapper y extractor?
-- **Respuesta:** El wrapper es sintáctico: convierte CSV, XML o JSON en una lista de diccionarios sin interpretar los valores (`_U`, `zero@gva.es` o los textos sin espacios pasan tal cual). El extractor es semántico: decide qué significa cada valor y lo mapea al esquema global.
-- **Por qué:** Decidir que `_U` significa "sin dato" ya es interpretar, así que le toca al extractor. Así, el wrapper se puede reutilizar para cualquier fichero con el mismo formato.
-- **Decisión:** La frontera entre los dos está en "no se interpreta ningún valor en el wrapper".
+### 5. ¿Qué diferencia hay entre `cargar` y `extraer`?
+- **Respuesta:** `cargar` convierte CSV, XML o JSON en una lista de diccionarios sin interpretar los valores (`_U`, `zero@gva.es` o los textos sin espacios pasan tal cual). `extraer` es semántico: decide qué significa cada valor y lo mapea al esquema global. Los dos están en el extractor de cada fuente; no hay wrappers.
+- **Por qué:** Decidir que `_U` significa "sin dato" ya es interpretar, así que le toca a `extraer`. Leer y mapear por separado permite probar cada paso.
+- **Decisión:** La frontera está en "no se interpreta ningún valor en `cargar`".
 
 ### 6. ¿Por qué un extractor por fuente y no uno genérico configurable?
 - **Respuesta:** Hay `valenciana.py`, `canarias.py` y `catalunya.py`, que heredan de `Extractor` (`base.py`), y la lógica compartida está en `comun.py`.
 - **Por qué:** Cada fuente tiene reglas muy distintas: CAN fusiona subáreas, CAT restaura espacios y CV convierte UTM. Un transformador genérico acabaría lleno de casos especiales. Así, cada hoja de mapping (`docs/mappings/mapping_*.docx`) corresponde a un fichero de código.
-- **Decisión:** Patrón plantilla. `Extractor` define `clave`, `preparar` y `extraer`, y cada fuente implementa los suyos.
+- **Decisión:** Patrón plantilla. `Extractor` define `cargar`, `clave`, `preparar` y `extraer`, y cada fuente implementa los suyos.
 
 ### 7. ¿Cómo añadiríais una cuarta fuente?
-- **Respuesta:** Se crea un wrapper (una clase con `a_json`) y un extractor (una clase con `clave` y `extraer`), se registran en `wrappers/__init__.py` y `extractors/__init__.py`, y se añade la fuente a `FUENTES_SOPORTADAS`. El almacén, el loader, la API y el frontend no cambian.
+- **Respuesta:** Se crea un extractor (una clase con `cargar`, `clave` y `extraer`), se registra en `extractors/__init__.py` y se añade la fuente a `FUENTES_SOPORTADAS`. El almacén, el loader, la API y el frontend no cambian.
 - **Por qué:** El esquema global y el pipeline no dependen de la fuente.
 - **Decisión:** Hacer el sistema extensible por registro de clases, sin tocar el núcleo.
 
@@ -57,42 +57,42 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Por qué:** Así se puede cambiar de base de datos, desactivar la red para los tests o apuntar a otro servidor sin tocar el código.
 - **Decisión:** Configuración por variables de entorno (estilo 12-factor), con valores por defecto que funcionan sin `.env`.
 
-## 2. Wrappers (7)
+## 2. Carga de ficheros en el extractor (7)
 
-### 10. ¿Qué hace el wrapper de la Comunitat Valenciana?
-- **Respuesta:** Lee el CSV con `csv.DictReader` en UTF-8 con BOM (`utf-8-sig`) y separador `,`, y devuelve un diccionario por fila. Recorta los espacios de cada celda y convierte las vacías en `None`.
-- **Por qué:** El BOM haría que la primera columna se llamara `﻿id`. Convertir vacío en `None` es representación, no interpretación.
-- **Decisión:** Quitar espacios y vacíos sí entra en el wrapper. Cualquier otra limpieza va al extractor.
+### 10. ¿Cómo carga el extractor de la Comunitat Valenciana su fichero?
+- **Respuesta:** `ValencianaExtractor.cargar` lee el CSV con `csv.DictReader` en UTF-8 con BOM (`utf-8-sig`) y separador `,`, y devuelve un diccionario por fila. Recorta los espacios de cada celda y convierte las vacías en `None`.
+- **Por qué:** El BOM haría que la primera columna se llamara `﻿WKT`. Convertir vacío en `None` es representación, no interpretación.
+- **Decisión:** Quitar espacios y vacíos sí entra en `cargar`. Cualquier otra limpieza va a `extraer`.
 
-### 11. ¿Y el de Catalunya y el de Canarias?
-- **Respuesta:** CAT parsea el XML con `ElementTree` y genera un diccionario por cada `<entitat>`, con las etiquetas hijas como claves. CAN ya es JSON: el wrapper solo comprueba que sea una lista de objetos y, si no, lanza un `ValueError`.
-- **Por qué:** Aunque CAN ya esté en JSON, se mantiene la misma interfaz para que el pipeline trate igual las tres fuentes.
-- **Decisión:** Hay un wrapper para cada fuente aunque una de ellas sea trivial.
+### 11. ¿Y los de Catalunya y Canarias?
+- **Respuesta:** `CatalunyaExtractor.cargar` parsea el XML con `ElementTree` y genera un diccionario por cada `<entitat>`, con las etiquetas hijas como claves. `CanariasExtractor.cargar` lee el JSON y solo comprueba que sea una lista de objetos; si no, lanza un `ValueError`.
+- **Por qué:** Las tres devuelven lo mismo (`list[dict]`), así el pipeline trata igual las tres fuentes.
+- **Decisión:** `cargar` es un método abstracto de `Extractor`: cada fuente está obligada a implementarlo.
 
-### 12. ¿Los wrappers son servicios separados?
-- **Respuesta:** Cada wrapper tiene su propia API REST (`POST /api/wrappers/{fuente}`, que devuelve JSON), pero los tres viven en la misma aplicación FastAPI y el pipeline los llama en el mismo proceso.
-- **Por qué:** Tienen la interfaz de un servicio (fichero → JSON por HTTP) sin el coste de levantar y mantener 3 procesos más en la demo. Pasarlos a servicios separados solo exige montar cada router en su propio `FastAPI()` y que el pipeline los llame con `httpx`.
-- **Decisión:** Un wrapper por fuente, cada uno con su endpoint. *(Revisad el punto 2 del inicio si el enunciado exige procesos separados.)*
+### 12. ¿Por qué no hay wrappers?
+- **Respuesta:** El profesor nos indicó que no eran necesarios y que bastaba con cargar los ficheros desde el extractor. Se eliminaron el paquete `wrappers/` y el endpoint `POST /api/wrappers/{fuente}`, y la lectura pasó a `Extractor.cargar`.
+- **Por qué:** Cada formato lo usa una sola fuente, así que una capa aparte que solo cambia de formato no aportaba reutilización y añadía código y un endpoint que mantener.
+- **Decisión:** Mantener dentro del extractor la separación entre leer (`cargar`, sin interpretar valores) e interpretar (`extraer`, el mapping).
 
-### 13. ¿Qué devuelve el wrapper si el fichero está mal formado?
-- **Respuesta:** El endpoint `/api/wrappers` responde 422, "No se pudo convertir el fichero", con el mensaje de la excepción. En el pipeline, la excepción se captura, se registra como incidencia de error y la carga queda `fallida`. Una fuente que no existe da 404.
-- **Por qué:** Un XML roto o un JSON que no es una lista no tiene registros recuperables. Hay que avisar, no inventar datos.
+### 13. ¿Qué pasa si el fichero está mal formado?
+- **Respuesta:** `cargar` lanza una excepción (XML roto, JSON que no es lista…). `run_pipeline` la captura, la registra como incidencia de error y la carga queda `fallida`. Una fuente que no existe da `ValueError` en `get_extractor`.
+- **Por qué:** Un fichero ilegible no tiene registros recuperables. Hay que avisar, no inventar datos.
 - **Decisión:** Los errores de formato afectan a todo el fichero. Los errores de datos afectan a un solo registro.
 
 ### 14. ¿Qué pasaría con un CSV separado por `;` o en Latin-1?
 - **Respuesta:** Con `;`, `DictReader` leería cada fila como una sola columna, faltarían `id` y `nombre`, y todos los registros serían erróneos (la carga queda `fallida`). Con Latin-1, la lectura en UTF-8 lanza un `UnicodeDecodeError` y la carga queda `fallida`.
-- **Por qué:** El wrapper espera el formato de la fuente oficial: UTF-8 y `,`.
+- **Por qué:** `cargar` espera el formato de la fuente oficial: UTF-8 y `,`.
 - **Decisión:** No se intenta adivinar el formato. Como mejora, se podría usar `csv.Sniffer` (ya se usa en la tabla de municipios) y probar `cp1252` si falla UTF-8.
 
-### 15. ¿Por qué el wrapper no limpia `_U` en Canarias?
-- **Respuesta:** Porque `_U` es una convención de la fuente que significa "desconocido". La interpretación se hace en `comun.texto`, que tiene `_U` en el conjunto `NULOS`.
+### 15. ¿Por qué `cargar` no limpia `_U` en Canarias?
+- **Respuesta:** Porque `_U` es una convención de la fuente que significa "desconocido". La interpretación se hace en `extraer`, a través de `comun.texto`, que tiene `_U` en el conjunto `NULOS`.
 - **Por qué:** Es semántica, no sintaxis.
 - **Decisión:** Todos los "sin dato" (`_U`, `N/A`, `NULL`, `-`…) se tratan en un único sitio, `NULOS`.
 
-### 16. ¿Cómo probaríais un wrapper de forma aislada?
-- **Respuesta:** Desde Swagger (`/docs`) → `POST /api/wrappers/valenciana`, subiendo el fichero, o con los tests de `test_wrappers.py` (convierte CSV a JSON, vacíos a `None`, XML a JSON, CAN tal cual, rechazo de un JSON que no es lista, 404 para una fuente desconocida).
-- **Por qué:** El enunciado pide que el wrapper sea consultable por separado.
-- **Decisión:** Exponer el wrapper como un endpoint propio, además de usarlo internamente.
+### 16. ¿Cómo probaríais la carga de ficheros de forma aislada?
+- **Respuesta:** Con `tests/test_carga_ficheros.py`: llama a `get_extractor(fuente).cargar(...)` y comprueba CSV a diccionarios, vacíos a `None`, XML a diccionarios, CAN tal cual y el rechazo de un JSON que no es lista.
+- **Por qué:** Así se ve que la lectura conserva los valores del origen antes de aplicar el mapping.
+- **Decisión:** Probar `cargar` por separado de `extraer`, aunque estén en la misma clase.
 
 ## 3. Extractor Comunitat Valenciana (8)
 
@@ -455,7 +455,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ## 12. API y frontend (6)
 
 ### 85. ¿Qué endpoints tiene la API?
-- **Respuesta:** `GET /api/health`, `GET /api/search`, `GET /api/search/geojson`, `POST /api/load/{fuente}`, `GET /api/load/runs`, `POST /api/wrappers/{fuente}` y `POST /api/geocode/entities/{id}`. La documentación está en `/docs` (Swagger) y `/redoc`.
+- **Respuesta:** `GET /api/health`, `GET /api/search`, `GET /api/search/geojson`, `POST /api/load/{fuente}`, `GET /api/load/runs`, `GET /api/geocode` y `POST /api/geocode/entities/{id}`. La documentación está en `/docs` (Swagger) y `/redoc`.
 - **Por qué:** Cubre la API de búsqueda y la de carga que pide el enunciado.
 - **Decisión:** REST sobre JSON con OpenAPI generado automáticamente.
 
@@ -487,7 +487,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ## 13. Tests (5)
 
 ### 91. ¿Qué tests tenéis?
-- **Respuesta:** `test_comun` (teléfonos, emails, URL, CP), uno por extractor (`test_extractor_*`) con registros reales y erróneos, `test_geocoder`, `test_wrappers`, `test_pipeline` (recarga sin duplicar, códigos estables, localidad y provincia compartidas, historial, fichero ilegible → fallida, API de carga), `test_search` y `test_health`. Se ejecutan con `python -m pytest`.
+- **Respuesta:** `test_comun` (teléfonos, emails, URL, CP), uno por extractor (`test_extractor_*`) con registros reales y erróneos, `test_geocoder`, `test_carga_ficheros` (el `cargar` de cada extractor), `test_pipeline` (recarga sin duplicar, códigos estables, localidad y provincia compartidas, historial, fichero ilegible → fallida, API de carga), `test_search` y `test_health`. Se ejecutan con `python -m pytest`.
 - **Por qué:** Cubren cada capa por separado y también el flujo completo.
 - **Decisión:** Fixtures con registros reales de cada fuente más errores añadidos a propósito.
 
@@ -521,15 +521,15 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ### 97. ¿Por qué no usar Pandas?
 - **Respuesta:** Se procesa registro a registro con la librería estándar (`csv`, `xml.etree`, `json`).
 - **Por qué:** Cada registro necesita lógica propia e incidencias individuales. Pandas aporta poco en un flujo fila a fila y es una dependencia pesada.
-- **Decisión:** Librería estándar en los wrappers y en los extractores.
+- **Decisión:** Librería estándar en los extractores.
 
 ### 98. ¿Qué limitaciones conocéis?
-- **Respuesta:** La separación de palabras de CAT es heurística (no separa preposiciones). No se resuelven duplicados entre fuentes. El wrapper de CSV no detecta otro separador ni otra codificación. La primera geocodificación sin caché es lenta. Y el ámbito de CAT es una constante.
+- **Respuesta:** La separación de palabras de CAT es heurística (no separa preposiciones). No se resuelven duplicados entre fuentes. La carga del CSV no detecta otro separador ni otra codificación. La primera geocodificación sin caché es lenta. Y el ámbito de CAT es una constante.
 - **Por qué:** Son compromisos conscientes que quedan indicados como aviso en el informe.
 - **Decisión:** Documentar las limitaciones en lugar de ocultarlas.
 
 ### 99. ¿Qué mejoraríais con más tiempo?
-- **Respuesta:** Detección automática de separador y codificación. Un diccionario de catalán para separar palabras. *Entity resolution* entre fuentes por nombre normalizado y localidad. Wrappers y conversor como procesos independientes. Búsqueda de texto completo (FTS5). Y una carga asíncrona con progreso para ficheros grandes.
+- **Respuesta:** Detección automática de separador y codificación. Un diccionario de catalán para separar palabras. *Entity resolution* entre fuentes por nombre normalizado y localidad. El conversor de coordenadas como proceso independiente. Búsqueda de texto completo (FTS5). Y una carga asíncrona con progreso para ficheros grandes.
 - **Por qué:** Son los puntos débiles detectados en las pruebas.
 - **Decisión:** Se priorizó tener un pipeline correcto y trazable antes que estas mejoras.
 

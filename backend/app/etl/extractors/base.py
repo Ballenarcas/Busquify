@@ -1,17 +1,26 @@
 from abc import ABC, abstractmethod
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 from ..report import PipelineReport
 
 
 class Extractor(ABC):
-    """Transformación SEMÁNTICA: registro JSON del wrapper -> entidad del esquema global.
+    """Extractor de una fuente: carga su fichero y aplica el mapping al esquema global.
 
-    Cada extractor contiene el mapping de su fuente (ver docs/mappings/mapping_*.docx).
+    1. `cargar`: lee el fichero de origen (CSV, XML o JSON) como lista de diccionarios,
+       con los mismos campos y valores del origen (sin interpretarlos).
+    2. `extraer`: transformación SEMÁNTICA de cada registro -> entidad del esquema global
+       (ver docs/mappings/mapping_*.docx).
     """
 
     fuente: str
+
+    @abstractmethod
+    def cargar(self, path: Path) -> list[dict[str, Any]]:
+        """Lee el fichero de la fuente y devuelve sus registros como lista de diccionarios."""
+        raise NotImplementedError
 
     def clave(self, registro: dict[str, Any]) -> str | None:
         """Clave del registro en la fuente. Sirve para detectar duplicados y recargas."""

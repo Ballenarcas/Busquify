@@ -1,11 +1,11 @@
 # Busquify - Buscador de entidades
 
-Base del proyecto de **Integración e Interoperabilidad (curso 2026-27)**. Implementa un integrador de entidades del Tercer Sector con apariencia de recurso único: un almacén de datos propio, procesos ETL para las tres administraciones, wrappers por fuente, API de carga/búsqueda y una interfaz web con mapa.
+Base del proyecto de **Integración e Interoperabilidad (curso 2026-27)**. Implementa un integrador de entidades del Tercer Sector con apariencia de recurso único: un almacén de datos propio, procesos ETL para las tres administraciones (un extractor por fuente), API de carga/búsqueda y una interfaz web con mapa.
 
 ## Stack
 
 - **Backend**: Python 3.11+, FastAPI, SQLAlchemy 2, SQLite.
-- **ETL**: un wrapper por fuente (CSV/XML/JSON → JSON) y un extractor por fuente con su mapping semántico al esquema global Entidad/Localidad/Provincia; validación, reparación e informe de incidencias; conversión UTM → WGS84 y geocodificación con Nominatim.
+- **ETL**: un extractor por fuente que carga su fichero (CSV/XML/JSON) y aplica su mapping semántico al esquema global Entidad/Localidad/Provincia; validación, reparación e informe de incidencias; conversión UTM → WGS84 y geocodificación con Nominatim.
 - **Frontend**: HTML/CSS/JS sin build, mapa con OpenLayers.
 - **Documentación**: Swagger/OpenAPI en `/docs` y documentos en `docs/`.
 
@@ -14,9 +14,8 @@ Base del proyecto de **Integración e Interoperabilidad (curso 2026-27)**. Imple
 ```
 backend/
   app/
-    api/            Endpoints de salud, búsqueda, carga y wrappers
+    api/            Endpoints de salud, búsqueda, carga y geocodificación
     etl/            Pipeline, loader, informe y extractores (uno por fuente + comun.py)
-    wrappers/       Wrappers: formato de cada fuente -> JSON
     geo/            Conversión UTM -> WGS84 y geocodificador con caché
     cli.py          Reiniciar el almacén y cargar ficheros desde la terminal
     config.py       Configuración por variables de entorno
@@ -72,11 +71,10 @@ python -m pytest
 ## Flujo de datos
 
 1. Se sube un fichero por fuente desde el formulario de carga (`POST /api/load/{fuente}`) o con `python -m app.cli`.
-2. El **wrapper** de la fuente convierte el fichero (CSV, XML o JSON) a JSON sin interpretar los valores.
-3. El **extractor** de la fuente detecta duplicados, aplica el mapping semántico, valida y repara lo posible (CP, teléfonos, emails, URL, municipios, direcciones) y obtiene las coordenadas (UTM → WGS84 o geocodificación).
-4. Las entidades válidas se insertan o actualizan en el almacén (clave `fuente + source_id`).
-5. Cada ejecución guarda un informe con totales e incidencias (`GET /api/load/runs`).
-6. La búsqueda (`GET /api/search`) consulta el almacén y el frontend pinta los resultados en lista y mapa.
+2. El **extractor** de la fuente carga el fichero (CSV, XML o JSON) como lista de registros, detecta duplicados, aplica el mapping semántico, valida y repara lo posible (CP, teléfonos, emails, URL, municipios, direcciones) y obtiene las coordenadas (UTM → WGS84 o geocodificación).
+3. Las entidades válidas se insertan o actualizan en el almacén (clave `fuente + source_id`).
+4. Cada ejecución guarda un informe con totales e incidencias (`GET /api/load/runs`).
+5. La búsqueda (`GET /api/search`) consulta el almacén y el frontend pinta los resultados en lista y mapa.
 
 ## Fuentes de datos
 
@@ -93,8 +91,7 @@ Los esquemas inferidos de cada fuente están en `docs/esquemas/`, las hojas de m
 - [x] Almacén basado en el esquema global.
 - [x] Esquemas de las fuentes inferidos (`docs/esquemas/`).
 - [x] Mappings semánticos por fuente (`docs/mappings/`).
-- [x] Wrappers CSV/XML/JSON → JSON con API propia.
-- [x] Extractores con validación, reparación, duplicados e informe que cuadra.
+- [x] Extractores que cargan directamente el CSV/XML/JSON de su fuente, con validación, reparación, duplicados e informe que cuadra.
 - [x] Coordenadas y CP por geocodificación (con caché versionada).
 - [x] Tests con registros reales y erróneos (`backend/tests/`).
 - [ ] Entregable 2: formulario y API de carga y de búsqueda definitivos, mashup con el mapa.
