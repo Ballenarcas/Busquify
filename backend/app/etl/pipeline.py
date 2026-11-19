@@ -66,7 +66,7 @@ def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
         if ejecucion is not None:
             ejecucion.estado = "fallida"
     finally:
-        get_geocodificador().guardar()  # Persistir la caché de geocodificación aunque la carga falle.
+        get_geocodificador().cerrar()  # Guarda la caché aunque la carga falle y cierra el navegador.
         ejecucion = session.get(CargaEjecucion, report.ejecucion_id) if ejecucion else None
         if ejecucion is not None:
             ejecucion.total = report.total

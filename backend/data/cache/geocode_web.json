@@ -1,0 +1,336 @@
+{
+"search|plaça lluís companys 12, 17003 girona, girona, españa": [
+{
+"lat": 41.9710787,
+"lon": 2.8223195,
+"direccion": "Plaça de Lluís Companys, 17003 Girona, Spain",
+"address": {
+"postcode": "17003",
+"city": "Girona"
+}
+}
+],
+"search|carrer pirineus 52, 08922 santa coloma de gramenet, barcelona, españa": [
+{
+"lat": 41.4447539,
+"lon": 2.214679,
+"direccion": "Carrer dels Pirineus, 08923 Santa Coloma de Gramenet, Spain",
+"address": {
+"postcode": "08923",
+"city": "Santa Coloma de Gramenet"
+}
+}
+],
+"search|carrer rectoria 6, 17472 l'armentera, girona, españa": [
+{
+"lat": 42.1716541,
+"lon": 3.0753323,
+"direccion": "Carrer de la Rectoria, 17472 l'Armentera, Spain",
+"address": {
+"postcode": "17472",
+"city": "l'Armentera"
+}
+}
+],
+"search|carrer josep aguilerai martí 19, 17003 girona, girona, españa": [
+{
+"lat": 41.9831,
+"lon": 2.8249,
+"direccion": "17003, Spain",
+"address": {
+"postcode": "17003",
+"city": null
+}
+}
+],
+"search|costai cuxart 10, 08031 barcelona, barcelona, españa": [
+{
+"lat": 41.3888,
+"lon": 2.159,
+"direccion": "08031, Spain",
+"address": {
+"postcode": "08031",
+"city": null
+}
+}
+],
+"search|carrer centre 10àtic, 08901 l'hospitalet de llobregat, barcelona, españa": [
+{
+"lat": 41.4301,
+"lon": 2.1925,
+"direccion": "08901, Spain",
+"address": {
+"postcode": "08901",
+"city": null
+}
+}
+],
+"search|travesserade gràcia 84, 08006 barcelona, barcelona, españa": [
+{
+"lat": 41.3888,
+"lon": 2.159,
+"direccion": "08006, Spain",
+"address": {
+"postcode": "08006",
+"city": null
+}
+}
+],
+"search|av rasosde peguera 67, 08033 barcelona, barcelona, españa": [
+{
+"lat": 41.3888,
+"lon": 2.159,
+"direccion": "08033, Spain",
+"address": {
+"postcode": "08033",
+"city": null
+}
+}
+],
+"search|carrer llibertat 47, 17012 barcelona, girona, españa": [
+{
+"lat": 41.98311,
+"lon": 2.82493,
+"direccion": "Girona, Catalonia, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|barcelona, girona, españa": [
+{
+"lat": 42.0152535,
+"lon": 3.1916011,
+"direccion": "Barcelona (Bungalows), Carrer de la Cardina, 17130 Torroella de Montgrí, Spain",
+"address": {
+"postcode": "17130",
+"city": "Torroella de Montgrí"
+}
+}
+],
+"reverse|39.462275,-0.389809": {
+"lat": 39.462275,
+"lon": -0.389809,
+"direccion": "Carrer de Conca, 89, 46007 Valencia, Spain",
+"address": {
+"postcode": "46007",
+"city": "Valencia"
+}
+},
+"reverse|39.132806,-0.786718": {
+"lat": 39.132806,
+"lon": -0.786718,
+"direccion": "Calle San Antonio, 20, 46825 Bicorp, Spain",
+"address": {
+"postcode": "46825",
+"city": "Bicorp"
+}
+},
+"reverse|39.987326,-0.060437": {
+"lat": 39.987326,
+"lon": -0.060437,
+"direccion": "Avenida Alcora, 132, 12006 Castelló de La Plana, Spain",
+"address": {
+"postcode": "12006",
+"city": "Castelló de La Plana"
+}
+},
+"reverse|39.059046,-1.058960": {
+"lat": 39.059046,
+"lon": -1.05896,
+"direccion": "Calle Santo Domingo, 26, 46620 Ayora, Spain",
+"address": {
+"postcode": "46620",
+"city": "Ayora"
+}
+},
+"reverse|39.394438,-0.591864": {
+"lat": 39.394438,
+"lon": -0.591864,
+"direccion": "Diseminado Tesoro, 4, 46389 Urbanización Mollón Blanc, Spain",
+"address": {
+"postcode": "46389",
+"city": "Urbanización Mollón Blanc"
+}
+},
+"reverse|38.523790,-0.170292": {
+"lat": 38.52379,
+"lon": -0.170292,
+"direccion": "Calle Tramuntana, 2, 03570 Urbanització Cales I Talaies, Spain",
+"address": {
+"postcode": "03570",
+"city": "Urbanització Cales I Talaies"
+}
+},
+"reverse|38.825748,0.096995": {
+"lat": 38.825748,
+"lon": 0.096995,
+"direccion": "Carrer de la Marquesa de Valero de Palma, 4, 03749 Dénia, Spain",
+"address": {
+"postcode": "03749",
+"city": "Dénia"
+}
+},
+"search|av. antonio ramos carratalá 17, alacant/alicante, alicante/alacant, españa": [
+{
+"lat": 38.3701939,
+"lon": -0.4767133,
+"direccion": "Avinguda d'Antonio Ramos Carratalá, 03015 Alicante, Spain",
+"address": {
+"postcode": "03015",
+"city": "Alicante"
+}
+}
+],
+"reverse|39.448312,-0.499244": {
+"lat": 39.448312,
+"lon": -0.499244,
+"direccion": "unnamed road, 46909 Aldaia, Spain",
+"address": {
+"postcode": "46909",
+"city": "Aldaia"
+}
+},
+"reverse|39.277776,-0.277514": {
+"lat": 39.277776,
+"lon": -0.277514,
+"direccion": "Calle Dunes, 6, 46420 El Perelló, Spain",
+"address": {
+"postcode": "46420",
+"city": "El Perelló"
+}
+},
+"search|calle real 132, tacoronte, santa cruz de tenerife, españa": [
+{
+"lat": 28.4615547,
+"lon": -16.4133777,
+"direccion": "Calle Real Orotava, El Pastel, 38359 El Sauzal, Spain",
+"address": {
+"postcode": "38359",
+"city": "El Sauzal"
+}
+}
+],
+"search|tacoronte, santa cruz de tenerife, españa": [
+{
+"lat": 28.478974,
+"lon": -16.397723,
+"direccion": "Tacoronte, Canary Islands, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|calle hero 19, santa cruz de tenerife, santa cruz de tenerife, españa": [
+{
+"lat": 28.4690201,
+"lon": -16.2725457,
+"direccion": "Calle Hero, 38008 Santa Cruz de Tenerife, Spain",
+"address": {
+"postcode": "38008",
+"city": "Santa Cruz de Tenerife"
+}
+}
+],
+"search|calle el drago 6, la laguna, santa cruz de tenerife, españa": [
+{
+"lat": 28.478262,
+"lon": -16.3089381,
+"direccion": "Calle el Drago, 38207 La Cuesta, Spain",
+"address": {
+"postcode": "38207",
+"city": "La Cuesta"
+}
+}
+],
+"search|la laguna, santa cruz de tenerife, españa": [
+{
+"lat": 28.4857715,
+"lon": -16.3159422,
+"direccion": "San Cristóbal de La Laguna, Canary Islands, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|calle behahore 4, breña alta, santa cruz de tenerife, españa": [
+{
+"lat": 28.65,
+"lon": -17.78333,
+"direccion": "Breña Alta, Canary Islands, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|breña alta, santa cruz de tenerife, españa": [
+{
+"lat": 28.6512992,
+"lon": -17.8007122,
+"direccion": "Breña Alta, Canary Islands, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|calle almorejo 2, arona, santa cruz de tenerife, españa": [
+{
+"lat": 28.0499481,
+"lon": -16.6769081,
+"direccion": "Calle Almorejo, 38627 Arona, Spain",
+"address": {
+"postcode": "38627",
+"city": "Arona"
+}
+}
+],
+"search|calle cristobal 114, la matanza de acentejo, santa cruz de tenerife, españa": [
+{
+"lat": 28.4399765,
+"lon": -16.4484266,
+"direccion": "Calle San Cristóbal, El Reventón, 38370 La Matanza de Acentejo, Spain",
+"address": {
+"postcode": "38370",
+"city": "La Matanza de Acentejo"
+}
+}
+],
+"search|calle juan rejon 141, las palmas de gran canaria, las palmas, españa": [
+{
+"lat": 28.150739,
+"lon": -15.4186034,
+"direccion": "Edificio Puerto Europa, Calle Juan Rejón, 141, 35008 Las Palmas, Spain",
+"address": {
+"postcode": "35008",
+"city": "Las Palmas"
+}
+}
+],
+"search|calle maya 20, la laguna, santa cruz de tenerife, españa": [
+{
+"lat": 28.4897045,
+"lon": -16.3223836,
+"direccion": "Calle Maya, 38202 La Cuesta, Spain",
+"address": {
+"postcode": "38202",
+"city": "La Cuesta"
+}
+}
+],
+"search|calle alcalde garcia ramos 6, santa cruz de tenerife, santa cruz de tenerife, españa": [
+{
+"lat": 28.4585425,
+"lon": -16.2689508,
+"direccion": "Calle Alcalde García Ramos, 38007 Santa Cruz de Tenerife, Spain",
+"address": {
+"postcode": "38007",
+"city": "Santa Cruz de Tenerife"
+}
+}
+]
+}

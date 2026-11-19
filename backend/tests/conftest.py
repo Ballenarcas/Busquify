@@ -8,7 +8,7 @@ TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="busquify-tests-"))
 os.environ["DATABASE_URL"] = f"sqlite:///{(TEST_DB_DIR / 'test.db').as_posix()}"
 # Sin datasets en data/raw: el arranque de la app no carga nada en la base de los tests.
 os.environ["RAW_DATA_DIR"] = (TEST_DB_DIR / "raw").as_posix()
-# Los tests no hacen peticiones a Nominatim y usan una caché vacía propia.
+# Los tests no abren el navegador del scraper de geocodificación y usan una caché vacía propia.
 os.environ["GEOCODIFICACION_ACTIVA"] = "false"
 os.environ["GEOCACHE_PATH"] = (TEST_DB_DIR / "geocode.json").as_posix()
 # Ni llamadas a la API de IA: el ámbito de Catalunya queda en el valor por defecto.

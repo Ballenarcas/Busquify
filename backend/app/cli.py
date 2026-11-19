@@ -4,7 +4,7 @@ Desde la carpeta backend/:
     python -m app.cli reiniciar                 Vacía el almacén y carga los tres datasets de data/raw/
     python -m app.cli cargar <fuente> <fichero> Carga un fichero e imprime su informe (p. ej. los de data/pruebas/)
 
-Con GEOCODIFICACION_ACTIVA=false no se hace ninguna petición a Nominatim (solo se usa la caché).
+Con GEOCODIFICACION_ACTIVA=false no se abre el navegador del scraper Selenium (solo se usa la caché).
 """
 
 import argparse
