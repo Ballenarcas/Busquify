@@ -78,7 +78,7 @@ def test_gemini_peticion_y_respuesta(monkeypatch) -> None:
             "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": texto}]}}]})
 
     monkeypatch.setattr(ca.httpx, "post", post)
-    cliente = ca.crear_cliente("gemini", "clave", None, None)
+    cliente = ca.crear_cliente("clave", None)
     texto = cliente.generar("instr", "[]", ca.ESQUEMA)
     assert json.loads(texto)["clasificaciones"][0]["ambito"] == "MUJER"
     assert enviado["url"].endswith("/models/gemini-3.5-flash:generateContent")
@@ -89,4 +89,4 @@ def test_gemini_peticion_y_respuesta(monkeypatch) -> None:
 def test_sin_clave_no_hay_cliente() -> None:
     from app.infraestructura.clasificador_ambito import crear_cliente
 
-    assert crear_cliente("gemini", None, None, None) is None
+    assert crear_cliente(None, None) is None

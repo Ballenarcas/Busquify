@@ -70,12 +70,6 @@ class Entidad(Base):
     localidad: Mapped[Localidad | None] = relationship(back_populates="entidades", lazy="joined")
 
     datos_origen: Mapped[str | None] = mapped_column(Text)
-    
-    # creado_en: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    # actualizado_en: Mapped[datetime] = mapped_column(
-    #    DateTime, server_default=func.now(), onupdate=func.now()
-    #)
-    
 
     # Atajos de lectura para la API (se navega Entidad -> Localidad -> Provincia).
     @property

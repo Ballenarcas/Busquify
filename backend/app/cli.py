@@ -8,7 +8,8 @@ Desde la carpeta backend/:
                                                 Informe_XXX.txt y Datos_XXX.txt (instrucciones PostDemo)
 
 Necesita los servicios en marcha (python -m app.lanzador): los wrappers sirven los datos y el
-conversor las coordenadas. Con GEOCODIFICACION_ACTIVA=false no se abre el navegador para geocodificar (solo se usa la caché).
+conversor las coordenadas. Con GEOCODIFICACION_ACTIVA=false no se abre el navegador de Selenium
+(solo se usa la caché).
 """
 
 import argparse

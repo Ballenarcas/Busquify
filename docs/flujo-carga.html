@@ -1,0 +1,1312 @@
+<title>Busquify: recorrido de una carga</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: barra fija "ahora" (fichero · función · qué hace) + carril de pasos a la izquierda + detalle del paso a la derecha */
+:root {
+  --bg: #F2F5F7; --surface: #FFFFFF; --ink: #15212B; --muted: #5A6874; --line: #D8E0E6;
+  --accent: #0A6A93; --accent-soft: #E0EFF6; --accent-ink: #FFFFFF;
+  --code-bg: #10202B; --code-ink: #DCE7EE; --code-dim: #7F95A4; --code-hl: #1D3A4D;
+  --ok: #1D7A4C; --ok-soft: #E2F3EA; --warn: #9A5B00; --warn-soft: #FBF0DC; --err: #B42318; --err-soft: #FBE6E4;
+  --chg: #FFF4C2;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0D141A; --surface: #141E26; --ink: #E3EAF0; --muted: #94A3AF; --line: #25333E;
+  --accent: #56B6E2; --accent-soft: #15303F; --accent-ink: #0D141A;
+  --code-bg: #0A1218; --code-ink: #D6E2EA; --code-dim: #6E8696; --code-hl: #183344;
+  --ok: #5CC78F; --ok-soft: #12291E; --warn: #E3A64A; --warn-soft: #2C2214; --err: #F2827A; --err-soft: #321816;
+  --chg: #3A3415; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0D141A; --surface: #141E26; --ink: #E3EAF0; --muted: #94A3AF; --line: #25333E;
+  --accent: #56B6E2; --accent-soft: #15303F; --accent-ink: #0D141A;
+  --code-bg: #0A1218; --code-ink: #D6E2EA; --code-dim: #6E8696; --code-hl: #183344;
+  --ok: #5CC78F; --ok-soft: #12291E; --warn: #E3A64A; --warn-soft: #2C2214; --err: #F2827A; --err-soft: #321816;
+  --chg: #3A3415; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.55; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+code, .mono { font-family: var(--f-mono); font-size: 0.92em; }
+
+header.top { padding-block: 28px 18px; display: grid; gap: 14px; }
+header.top h1 { font-family: var(--f-display); font-size: clamp(26px, 4vw, 36px); line-height: 1.1; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+header.top p { margin: 0; color: var(--muted); max-width: 72ch; }
+.fuentes { display: flex; flex-wrap: wrap; gap: 8px; }
+.fuentes button { font: inherit; font-weight: 500; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 8px 14px; border-radius: 8px; cursor: pointer; display: inline-flex; gap: 8px; align-items: baseline; }
+.fuentes button .fmt { font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+.fuentes button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.fuentes button[aria-pressed="true"] .fmt { color: var(--accent-ink); opacity: .8; }
+.ejemplo { font-size: 13.5px; color: var(--muted); }
+.ejemplo strong { color: var(--ink); font-weight: 600; }
+
+.now { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line); }
+.now .wrap { padding-block: 12px; display: grid; gap: 10px; }
+.now-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1.6fr); gap: 10px; }
+.cell { min-width: 0; border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; }
+.cell .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 600; }
+.cell .val { font-family: var(--f-mono); font-size: 13.5px; overflow-wrap: anywhere; }
+.cell.que .val { font-family: var(--f-body); font-size: 14.5px; }
+.ctrl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ctrl button { font: inherit; font-weight: 500; border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+.ctrl button.prim { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ctrl button:disabled { opacity: .4; cursor: default; }
+.ctrl .paso { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ctrl .barra { flex: 1 1 160px; height: 4px; background: var(--line); border-radius: 4px; overflow: hidden; min-width: 120px; }
+.ctrl .barra i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+.ctrl .tecla { font-size: 12px; color: var(--muted); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+main.layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 24px; padding-block: 22px 60px; align-items: start; }
+nav.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 150px); max-height: calc(100vh - 170px); overflow: auto; padding-right: 4px; }
+.fase { margin-bottom: 14px; }
+.fase h3 { font-family: var(--f-display); font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0 0 4px; font-weight: 600; }
+.fase ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.fase li button { width: 100%; text-align: left; font: inherit; font-size: 13.5px; background: none; border: 0; color: var(--ink); padding: 5px 8px; border-radius: 6px; cursor: pointer; display: grid; grid-template-columns: 26px 1fr; gap: 4px; }
+.fase li button .n { font-family: var(--f-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 1px; }
+.fase li button:hover { background: var(--accent-soft); }
+.fase li button[aria-current="step"] { background: var(--accent); color: var(--accent-ink); }
+.fase li button[aria-current="step"] .n { color: var(--accent-ink); }
+.fase li button.hecho .n::after { content: " ✓"; }
+
+article.detail { min-width: 0; display: grid; gap: 18px; }
+.detail .fase-lbl { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); font-weight: 600; }
+.detail h2 { font-family: var(--f-display); font-size: clamp(21px, 2.6vw, 27px); line-height: 1.2; margin: 2px 0 0; text-wrap: balance; }
+.detail .texto { max-width: 76ch; }
+.detail .texto p { margin: 0 0 10px; }
+.detail .texto ul { margin: 0 0 10px; padding-left: 20px; }
+
+.code { background: var(--code-bg); color: var(--code-ink); border-radius: 10px; overflow: hidden; }
+.code .cab { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-family: var(--f-mono); font-size: 12px; color: var(--code-dim); padding: 8px 14px; border-bottom: 1px solid var(--code-hl); }
+.code pre { margin: 0; padding: 12px 0; overflow-x: auto; font-family: var(--f-mono); font-size: 13px; line-height: 1.6; }
+.code pre span.l { display: block; padding: 0 14px; white-space: pre; }
+.code pre span.l.hl { background: var(--code-hl); box-shadow: inset 3px 0 0 var(--accent); }
+.code pre .c { color: var(--code-dim); }
+
+.paneles { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.panel > h4 { margin: 0; padding: 10px 14px; font-family: var(--f-display); font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.panel > h4 small { font-family: var(--f-body); font-weight: 400; color: var(--muted); font-size: 12.5px; }
+.panel .cuerpo { padding: 10px 14px; overflow-x: auto; }
+.lado { display: grid; gap: 18px; min-width: 0; }
+
+table.kv { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.kv td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.kv td:first-child { font-family: var(--f-mono); color: var(--muted); white-space: nowrap; width: 1%; }
+table.kv td:last-child { font-family: var(--f-mono); overflow-wrap: anywhere; }
+table.kv tr.chg td { background: var(--chg); }
+table.kv tr:last-child td { border-bottom: 0; }
+.nulo { color: var(--muted); font-style: italic; }
+pre.fuente { margin: 0; font-family: var(--f-mono); font-size: 12.5px; line-height: 1.55; white-space: pre; }
+
+.cnt { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.cnt div { background: var(--bg); border-radius: 7px; padding: 6px 4px; text-align: center; transition: background .2s; }
+.cnt div.chg { background: var(--chg); }
+.cnt b { display: block; font-family: var(--f-display); font-size: 20px; font-variant-numeric: tabular-nums; }
+.cnt span { font-size: 11px; color: var(--muted); }
+.cuadra { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+
+ul.inc { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+ul.inc li { padding: 6px 8px; border-radius: 6px; background: var(--bg); display: grid; gap: 2px; }
+ul.inc li.nueva { outline: 2px solid var(--chg); }
+.sev { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px; border-radius: 4px; justify-self: start; }
+.sev.reparado { color: var(--ok); background: var(--ok-soft); }
+.sev.aviso { color: var(--warn); background: var(--warn-soft); }
+.sev.error { color: var(--err); background: var(--err-soft); }
+.inc .campo { font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+.vacio { color: var(--muted); font-size: 13px; margin: 0; }
+
+.tablas { display: grid; gap: 10px; font-size: 12.5px; }
+.tablas .t b { font-family: var(--f-mono); font-size: 12px; }
+.tablas .t div { font-family: var(--f-mono); padding: 3px 6px; border-radius: 5px; overflow-wrap: anywhere; }
+.tablas .t div.chg { background: var(--chg); }
+.tablas .t .nulo { padding: 3px 6px; }
+
+.leyenda { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--muted); }
+.leyenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--chg); vertical-align: -2px; margin-right: 5px; }
+
+@media (max-width: 980px) {
+  main.layout { grid-template-columns: minmax(0, 1fr); }
+  nav.rail { position: static; max-height: none; }
+  .fase ol { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .paneles { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .now-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .ctrl .tecla { display: none; }
+  nav.rail { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<header class="top wrap">
+  <h1>Recorrido de una carga en Busquify</h1>
+  <p>Paso a paso, desde que llega el fichero de una fuente hasta que la entidad queda guardada en el almacén. En cada momento ves el <strong>fichero</strong> que se está ejecutando, la <strong>función</strong> y <strong>qué está haciendo</strong>.</p>
+  <div class="fuentes" role="group" aria-label="Fuente">
+    <button type="button" id="f-valenciana" data-f="valenciana">Comunitat Valenciana <span class="fmt">CSV</span></button>
+    <button type="button" id="f-catalunya" data-f="catalunya">Catalunya <span class="fmt">XML</span></button>
+    <button type="button" id="f-canarias" data-f="canarias">Canarias <span class="fmt">JSON</span></button>
+  </div>
+  <div class="ejemplo" id="ejemplo"></div>
+</header>
+
+<section class="now" aria-live="polite">
+  <div class="wrap">
+    <div class="now-grid">
+      <div class="cell"><div class="lbl">Fichero</div><div class="val" id="n-fichero"></div></div>
+      <div class="cell"><div class="lbl">Función</div><div class="val" id="n-funcion"></div></div>
+      <div class="cell que"><div class="lbl">Qué está haciendo</div><div class="val" id="n-que"></div></div>
+    </div>
+    <div class="ctrl">
+      <button type="button" id="b-ant">← Anterior</button>
+      <button type="button" id="b-sig" class="prim">Siguiente →</button>
+      <span class="paso" id="n-paso"></span>
+      <span class="barra"><i id="n-barra"></i></span>
+      <span class="tecla">También con las flechas ← →</span>
+    </div>
+  </div>
+</section>
+
+<main class="layout wrap">
+  <nav class="rail" id="rail" aria-label="Pasos"></nav>
+  <article class="detail">
+    <div>
+      <div class="fase-lbl" id="d-fase"></div>
+      <h2 id="d-titulo"></h2>
+    </div>
+    <div class="texto" id="d-texto"></div>
+    <div class="code"><div class="cab"><span id="d-codefile"></span><span id="d-codefunc"></span></div><pre id="d-code"></pre></div>
+    <div class="paneles">
+      <section class="panel"><h4><span id="d-dato-t">El dato en este momento</span><small id="d-dato-s"></small></h4><div class="cuerpo" id="d-dato"></div></section>
+      <div class="lado">
+        <section class="panel"><h4>Informe de la carga <small>PipelineReport</small></h4><div class="cuerpo"><div class="cnt" id="d-cnt"></div><div class="cuadra" id="d-cuadra"></div></div></section>
+        <section class="panel"><h4>Incidencias del registro <small id="d-inc-s"></small></h4><div class="cuerpo" id="d-inc"></div></section>
+        <section class="panel"><h4>Almacén SQLite <small>data/warehouse</small></h4><div class="cuerpo" id="d-almacen"></div></section>
+      </div>
+    </div>
+    <div class="leyenda"><span><i></i>Lo que ha cambiado en este paso</span><span>Ejemplo real: valores obtenidos ejecutando el código del proyecto con las cachés de geocodificación y de ámbitos.</span></div>
+  </article>
+</main>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ utilidades */
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const $ = id => document.getElementById(id);
+
+/* Pasos comunes. Cada paso: fase, fichero, funcion, que, titulo, texto (html), codigo {f, fn, src, hl:[n]},
+   vista: {tipo: 'texto'|'dict'|'entidad'|'tablas', ...}, ent (parche de la entidad), inc (incidencias nuevas),
+   informe (parche), almacen (parche). El estado se acumula paso a paso. */
+
+function pasosComunesInicio(S) {
+  return [
+    {
+      fase: "Entrada", fichero: "backend/app/api/load.py", funcion: "load_source(fuente, file, session)",
+      que: `Recibe el fichero del formulario de carga, comprueba que «${S.id}» es una fuente válida y lo guarda en data/raw/${S.id}/.`,
+      titulo: "Llega el fichero",
+      texto: `<p>El usuario sube <code>${S.nombreFichero}</code> desde el formulario (<code>POST /api/load/${S.id}</code>). El endpoint comprueba que la fuente está en <code>FUENTES_SOPORTADAS</code> y, si no, responde 400.</p>
+<p>Guarda una copia en <code>data/raw/${S.id}/</code> con la fecha y la hora delante, para no pisar cargas anteriores, y llama a <code>run_pipeline</code>.</p>
+<p>Hay otras dos entradas que acaban en la misma función: <code>python -m app.cli cargar ${S.id} &lt;fichero&gt;</code> (<code>cli.py</code>) y la carga automática al arrancar con el almacén vacío (<code>lifespan</code> en <code>main.py</code>).</p>`,
+      codigo: { f: "backend/app/api/load.py", fn: "load_source", hl: [2, 3, 6, 7, 8, 10], src:
+`def load_source(fuente: str, file: UploadFile = File(...), session: Session = Depends(get_session)):
+    fuente = fuente.lower()
+    if fuente not in FUENTES_SOPORTADAS:
+        raise HTTPException(status_code=400, detail="Fuente no soportada. ...")
+    settings = get_settings()
+    target_dir = settings.raw_data_dir / fuente
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    target = target_dir / f"{timestamp}_{filename}"
+    target.write_bytes(file.file.read())
+    report = run_pipeline(session, fuente, target)
+    return CargaOut(ejecucion_id=report.ejecucion_id, ...)` },
+      vista: { tipo: "texto", titulo: "Fichero de origen", sub: S.formato, texto: S.fuenteTexto }
+    },
+    {
+      fase: "Pipeline", fichero: "backend/app/etl/pipeline.py", funcion: "run_pipeline(session, fuente, path)",
+      que: "Crea el informe vacío y abre una fila en la tabla cargas con estado «en_curso».",
+      titulo: "Empieza el pipeline",
+      texto: `<p><code>run_pipeline</code> es el mismo para las tres fuentes. Primero vuelve a comprobar la fuente. Después crea un <code>PipelineReport</code> con todos los contadores a cero y una fila <code>CargaEjecucion</code> en la tabla <code>cargas</code>.</p>
+<p>Hace <code>commit</code> enseguida para tener el <code>ejecucion_id</code>. Así la carga queda registrada aunque falle más adelante.</p>`,
+      codigo: { f: "backend/app/etl/pipeline.py", fn: "run_pipeline", hl: [4, 5, 6, 7, 8], src:
+`def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
+    if fuente not in FUENTES_SOPORTADAS:
+        raise ValueError(f"Fuente no soportada: {fuente}")
+    report = PipelineReport(fuente=fuente, fichero=str(path))
+    ejecucion = CargaEjecucion(fuente=fuente, fichero=str(path), estado="en_curso")
+    session.add(ejecucion)
+    session.commit()
+    report.ejecucion_id = ejecucion.id` },
+      vista: { tipo: "tablas" },
+      informe: { total: 0, correctos: 0, reparados: 0, erroneos: 0, duplicados: 0 },
+      almacen: { cargas: [`id=1 · fuente=${S.id} · estado=en_curso`] }
+    },
+    {
+      fase: "Pipeline", fichero: "backend/app/etl/extractors/__init__.py", funcion: `get_extractor("${S.id}")`,
+      que: `Busca en el diccionario _EXTRACTORS la clase de la fuente y devuelve un ${S.clase}().`,
+      titulo: "Elige el extractor de la fuente",
+      texto: `<p>Lo único que cambia entre fuentes es el extractor. Cada uno lee su formato con <code>cargar</code> y aplica su mapping (<code>docs/mappings/mapping_${S.sigla}.docx</code>) con <code>extraer</code>. No hay wrappers intermedios.</p>
+<p>Si la fuente no existe, lanza <code>ValueError</code>. El pipeline lo registra como incidencia de error y la carga queda «fallida».</p>`,
+      codigo: { f: "backend/app/etl/extractors/__init__.py", fn: "get_extractor", hl: [[ "canarias", "catalunya", "valenciana" ].indexOf(S.id) + 2, 8], src:
+`_EXTRACTORS: dict[str, type[Extractor]] = {
+    "canarias": CanariasExtractor,
+    "catalunya": CatalunyaExtractor,
+    "valenciana": ValencianaExtractor,
+}
+
+def get_extractor(fuente: str) -> Extractor:
+    return _EXTRACTORS[fuente.lower()]()   # KeyError -> ValueError` },
+      vista: { tipo: "texto", titulo: "Resultado", sub: "objeto", texto: `extractor = ${S.clase}()\nextractor.fuente == "${S.id}"` }
+    }
+  ];
+}
+
+function pasosBucle(S) {
+  return {
+    fase: "Registro a registro", fichero: "backend/app/etl/pipeline.py", funcion: "run_pipeline · bucle for registro in registros",
+    que: `Llega al registro ${S.registro}: apunta cuántas incidencias hay ya en el informe y llama a extractor.extraer(registro, report).`,
+    titulo: `El bucle llega al registro ${S.registro}`,
+    texto: `<p>El pipeline recorre los registros uno a uno. Antes de procesar seguimos el registro <strong>${S.registro}</strong>, que es el ${S.posicion}; los anteriores ya se han guardado, por eso los contadores no están a cero.</p>
+<p>Guarda <code>antes = len(report.incidencias)</code>. Al volver de <code>extraer</code>, las incidencias nuevas (<code>report.incidencias[antes:]</code>) son solo las de este registro.</p>`,
+    codigo: { f: "backend/app/etl/pipeline.py", fn: "run_pipeline", hl: [1, 2, 3], src:
+`        for registro in registros:
+            antes = len(report.incidencias)
+            entidad = extractor.extraer(registro, report)
+            nuevas = report.incidencias[antes:]      # incidencias de ESTE registro` },
+    vista: { tipo: "dict", titulo: "Registro que entra en extraer", sub: "dict", dict: S.registroDict },
+    informe: S.antes, nuevoRegistro: true
+  };
+}
+
+function pasosComunesFinal(S) {
+  const E = S.almacen;
+  return [
+    {
+      fase: "Registro a registro", fichero: "backend/app/etl/pipeline.py", funcion: "run_pipeline · comprobación de errores",
+      que: "Mira las incidencias nuevas del registro: ninguna es «error», así que la entidad pasa al loader dentro de un savepoint.",
+      titulo: "¿Se puede guardar?",
+      texto: `<p>Si <code>extraer</code> devuelve <code>None</code> o alguna incidencia nueva es <code>error</code>, el registro se descarta y suma uno a <code>erroneos</code>. Aquí solo hay avisos y reparaciones, así que sigue.</p>
+<p><code>session.begin_nested()</code> abre un <em>savepoint</em>: si la base de datos falla con esta entidad, solo se deshace este registro y la carga sigue con el siguiente.</p>`,
+      codigo: { f: "backend/app/etl/pipeline.py", fn: "run_pipeline", hl: [1, 5, 6], src:
+`            if entidad is None or any(i.severidad == "error" for i in nuevas):
+                report.erroneos += 1
+                continue
+            try:
+                with session.begin_nested():
+                    upsert_entidad(session, entidad)
+            except Exception as exc:
+                report.erroneos += 1
+                report.add(mensaje=f"No se pudo guardar la entidad: {exc}", severidad="error", ...)` },
+      vista: { tipo: "entidad", titulo: "Entidad que va al loader", sub: "dict para upsert_entidad" }
+    },
+    {
+      fase: "Loader", fichero: "backend/app/etl/loader.py", funcion: `obtener_provincia(session, "${E.prov}")`,
+      que: E.provNueva ? `Busca la provincia «${E.prov}» en la tabla provincias; no existe, así que la crea y flush() le da el código ${E.provCod}.`
+                       : `Busca la provincia «${E.prov}» en la tabla provincias; ya existe (código ${E.provCod}), creada por un registro anterior.`,
+      titulo: "Provincia: buscar o crear",
+      texto: `<p><code>upsert_entidad</code> saca del diccionario <code>localidad_nombre</code> y <code>provincia_nombre</code>, que no son columnas de <code>entidades</code>. Las provincias y localidades se buscan <strong>por nombre</strong>, y el código lo genera la base de datos (autoincremento).</p>
+<p>Por eso el mismo nombre de provincia que llega desde dos fuentes acaba siendo una sola fila. El nombre sale siempre de la tabla del INE (<code>comun.PROVINCIAS</code>), así que coincide en todas las fuentes.</p>`,
+      codigo: { f: "backend/app/etl/loader.py", fn: "upsert_entidad / obtener_provincia", hl: E.provNueva ? [8, 9, 10, 11] : [8], src:
+`def upsert_entidad(session, data):
+    data = dict(data)
+    localidad_nombre = data.pop("localidad_nombre", None)
+    provincia_nombre = data.pop("provincia_nombre", None)
+    ...
+
+def obtener_provincia(session, nombre):
+    provincia = session.scalar(select(Provincia).where(Provincia.nombre == nombre))
+    if provincia is None:
+        provincia = Provincia(nombre=nombre)
+        session.add(provincia)
+        session.flush()  # asigna el código autogenerado
+    return provincia` },
+      vista: { tipo: "tablas" },
+      almacen: { provincias: [{ t: `codigo=${E.provCod} · nombre=${E.prov}`, chg: E.provNueva, ok: !E.provNueva }] }
+    },
+    {
+      fase: "Loader", fichero: "backend/app/etl/loader.py", funcion: `obtener_localidad(session, "${E.loc}", provincia)`,
+      que: E.locNueva ? `Busca «${E.loc}» dentro de la provincia ${E.provCod}; no existe, la crea con código ${E.locCod}.`
+                      : `Busca «${E.loc}» dentro de la provincia ${E.provCod}; ya existe con código ${E.locCod}.`,
+      titulo: "Localidad: buscar o crear",
+      texto: `<p>La localidad se identifica por <strong>nombre + provincia</strong>, porque hay municipios con el mismo nombre en provincias distintas. Si no hay provincia, la entidad se guarda sin localidad.</p>`,
+      codigo: { f: "backend/app/etl/loader.py", fn: "obtener_localidad", hl: E.locNueva ? [2, 3, 5, 6, 7, 8] : [2, 3], src:
+`def obtener_localidad(session, nombre, provincia):
+    localidad = session.scalar(select(Localidad).where(
+        Localidad.nombre == nombre, Localidad.provincia_codigo == provincia.codigo))
+    if localidad is None:
+        localidad = Localidad(nombre=nombre, provincia=provincia)
+        session.add(localidad)
+        session.flush()
+    return localidad` },
+      vista: { tipo: "tablas" },
+      almacen: { localidades: [{ t: `codigo=${E.locCod} · nombre=${E.loc} · provincia_codigo=${E.provCod}`, chg: E.locNueva, ok: !E.locNueva }] }
+    },
+    {
+      fase: "Loader", fichero: "backend/app/etl/loader.py", funcion: "upsert_entidad(session, data)",
+      que: `Busca la entidad por (fuente="${S.id}", source_id="${S.registro}"); no existe, crea Entidad(), copia los campos y flush() le da cod_entidad=${E.ent}.`,
+      titulo: "Entidad: insertar o actualizar",
+      texto: `<p>La clave de carga es <code>(fuente, source_id)</code>. Si la entidad ya existía (porque se recarga el mismo fichero), se actualizan sus campos y se conserva su <code>cod_entidad</code>; si no, se inserta. Recargar nunca duplica.</p>
+<p>Devuelve <code>"insertado"</code>. La columna <code>datos_origen</code> guarda el registro original en JSON, para poder consultarlo después.</p>`,
+      codigo: { f: "backend/app/etl/loader.py", fn: "upsert_entidad", hl: [1, 2, 3, 4, 5, 6, 7, 8, 9], src:
+`    entidad = session.scalar(select(Entidad).where(
+        Entidad.fuente == data["fuente"], Entidad.source_id == data["source_id"]))
+    resultado = "actualizado"
+    if entidad is None:
+        entidad = Entidad()
+        session.add(entidad)
+        resultado = "insertado"
+    for clave, valor in data.items():
+        setattr(entidad, clave, valor)
+    entidad.localidad = localidad
+    session.flush()
+    return resultado` },
+      vista: { tipo: "tablas" },
+      almacen: { entidades: [{ t: `cod_entidad=${E.ent} · fuente=${S.id} · source_id=${S.registro} · nombre=${S.nombreEntidad} · localidad_codigo=${E.locCod}`, chg: true }] }
+    },
+    {
+      fase: "Registro a registro", fichero: "backend/app/etl/pipeline.py", funcion: "run_pipeline · contadores",
+      que: "Cuenta el registro como correcto y, como alguna incidencia nueva es «reparado», también como reparado.",
+      titulo: "Se cuenta el registro",
+      texto: `<p>Un registro guardado siempre suma a <code>correctos</code>. Si además se corrigió algún valor (incidencia <code>reparado</code>), suma a <code>reparados</code>. Los avisos no cambian ningún contador.</p>`,
+      codigo: { f: "backend/app/etl/pipeline.py", fn: "run_pipeline", hl: [1, 2, 3], src:
+`            report.correctos += 1
+            if any(i.severidad == "reparado" for i in nuevas):
+                report.reparados += 1` },
+      vista: { tipo: "tablas" },
+      informe: S.despues
+    },
+    {
+      fase: "Registro a registro", fichero: "backend/app/etl/pipeline.py", funcion: "run_pipeline · resto del bucle",
+      que: S.restoQue,
+      titulo: "El bucle sigue con el resto",
+      texto: S.restoTexto,
+      codigo: { f: "backend/app/etl/pipeline.py", fn: "run_pipeline", hl: [3, 4, 5], src:
+`        for registro in registros:
+            ...
+            if entidad is None or any(i.severidad == "error" for i in nuevas):
+                report.erroneos += 1      # registro descartado
+                continue` },
+      vista: { tipo: "texto", titulo: "Registro erróneo del fichero", sub: "se descarta", texto: S.erroneoTexto },
+      informe: S.final, nuevoRegistro: true, inc: S.erroneoInc, almacen: S.almacenResto
+    },
+    {
+      fase: "Cierre", fichero: "backend/app/etl/pipeline.py", funcion: "run_pipeline · finally",
+      que: "Marca la carga como «completada», guarda la caché de geocodificación y escribe totales e incidencias en la tabla cargas.",
+      titulo: "Se cierra la carga",
+      texto: `<p>Si se ha guardado al menos un registro, el estado es <code>completada</code>; si no se guardó ninguno, <code>fallida</code>. El bloque <code>finally</code> se ejecuta siempre, también si el fichero no se pudo leer:</p>
+<ul><li><code>get_geocodificador().guardar()</code> escribe <code>data/cache/geocode.json</code> si hubo consultas nuevas a Nominatim.</li>
+<li>Copia los contadores a la fila de <code>cargas</code>, guarda las incidencias como JSON y la hora de fin, y hace <code>commit</code>.</li></ul>
+<p>El informe siempre cuadra: <code>total = correctos + erroneos + duplicados</code>.</p>`,
+      codigo: { f: "backend/app/etl/pipeline.py", fn: "run_pipeline", hl: [1, 3, 5, 6, 7, 8, 9], src:
+`        ejecucion.estado = "fallida" if report.total and not report.correctos else "completada"
+    finally:
+        get_geocodificador().guardar()
+        ejecucion = session.get(CargaEjecucion, report.ejecucion_id)
+        ejecucion.total = report.total
+        ejecucion.correctos = report.correctos        # ... reparados, erroneos, duplicados
+        ejecucion.incidencias = json.dumps([asdict(i) for i in report.incidencias])
+        ejecucion.finalizada_en = datetime.now(timezone.utc)
+        session.commit()
+    return report` },
+      vista: { tipo: "tablas" },
+      almacen: { cargas: [{ t: `id=1 · fuente=${S.id} · estado=completada · total=${S.final.total} · correctos=${S.final.correctos} · reparados=${S.final.reparados} · erroneos=${S.final.erroneos} · duplicados=${S.final.duplicados}`, chg: true }] }
+    },
+    {
+      fase: "Cierre", fichero: "backend/app/api/load.py", funcion: "load_source · return CargaOut(...)",
+      que: "Devuelve el informe al formulario como JSON; la web pinta los contadores y la lista de incidencias.",
+      titulo: "Respuesta al usuario",
+      texto: `<p>El endpoint convierte el <code>PipelineReport</code> en <code>CargaOut</code> (<code>schemas.py</code>) y lo devuelve. El historial de cargas se consulta en <code>GET /api/load/runs</code>, y las entidades guardadas ya salen en <code>GET /api/search</code> y en el mapa.</p>`,
+      codigo: { f: "backend/app/api/load.py", fn: "load_source", hl: [1, 2, 3], src:
+`    report = run_pipeline(session, fuente, target)
+    return CargaOut(
+        ejecucion_id=report.ejecucion_id, fuente=report.fuente, fichero=report.fichero,
+        total=report.total, correctos=report.correctos, reparados=report.reparados,
+        erroneos=report.erroneos, duplicados=report.duplicados,
+        incidencias=[IncidenciaOut.model_validate(i) for i in report.incidencias])` },
+      vista: { tipo: "texto", titulo: "Respuesta JSON", sub: "POST /api/load/" + S.id, texto:
+`{
+  "ejecucion_id": 1,
+  "fuente": "${S.id}",
+  "total": ${S.final.total},
+  "correctos": ${S.final.correctos},
+  "reparados": ${S.final.reparados},
+  "erroneos": ${S.final.erroneos},
+  "duplicados": ${S.final.duplicados},
+  "incidencias": [ ... ]
+}` }
+    }
+  ];
+}
+
+/* ------------------------------------------------------------------ COMUNITAT VALENCIANA */
+const CV = {
+  id: "valenciana", sigla: "CV", clase: "ValencianaExtractor", formato: "CSV",
+  ficheroExt: "backend/app/etl/extractors/valenciana.py",
+  nombreFichero: "valenciana.csv", ejemploFichero: "backend/tests/fixtures/valenciana.csv",
+  descFichero: "7 filas: 4 reales elegidas por su problema + 3 erróneas añadidas a propósito",
+  registro: "1135", posicion: "cuarto de 7", nombreEntidad: "VIVIENDA TUTELADA BUENDIA III",
+  fuenteTexto:
+`WKT,id,ni_centro,tipo_centro,nombre,max,entidad,domici,leyenda,cod_ine_mun,provincia,
+comarca,municipio,sector,clasificacion,pobtotal,email,telefono,f_resolu,x_25830,y_25830
+...
+POINT (710218 4334057),1135,3783,VIVIENDA SUPERVISADA PARA PERSONAS CON
+ENFERMEDAD MENTAL CRÓNICA,VIVIENDA TUTELADA BUENDIA III,7,MEBUCE SOCIEDAD LIMITADA,
+C/ PICASO Nº. 41,Entidad Privada,46011,València/Valencia,la Ribera Alta,Alberic,
+PERSONAS CON ENFERMEDAD MENTAL,PERSONAS CON ENFERMEDAD MENTAL,10537,
+"buendiaresidencia@hotmail,com",962440276,2018-06-06 00:00:00,710218,4334057
+...`,
+  registroDict: { WKT: "POINT (710218 4334057)", id: "1135", tipo_centro: "VIVIENDA SUPERVISADA PARA PERSONAS CON ENFERMEDAD MENTAL CRÓNICA", nombre: "VIVIENDA TUTELADA BUENDIA III", entidad: "MEBUCE SOCIEDAD LIMITADA", domici: "C/ PICASO Nº. 41", cod_ine_mun: "46011", provincia: "València/Valencia", municipio: "Alberic", sector: "PERSONAS CON ENFERMEDAD MENTAL", email: "buendiaresidencia@hotmail,com", telefono: "962440276", x_25830: "710218", y_25830: "4334057", "…": "(ni_centro, max, leyenda, comarca, clasificacion, pobtotal, f_resolu)" },
+  antes: { correctos: 3, reparados: 0, erroneos: 0 },
+  despues: { correctos: 4, reparados: 1 },
+  final: { total: 7, correctos: 5, reparados: 2, erroneos: 2, duplicados: 0 },
+  almacen: { prov: "Valencia/València", provCod: 2, provNueva: true, loc: "Alberic", locCod: 4, locNueva: true, ent: 4 },
+  restoQue: "Procesa los 3 registros que quedan: 90001 (sin nombre) y 90002 (municipio de Madrid) se descartan; 90003 se guarda.",
+  restoTexto: `<p>Quedan tres registros. Dos se descartan con una incidencia <code>error</code> y suman a <code>erroneos</code>:</p>
+<ul><li><code>90001</code>: sin nombre.</li><li><code>90002</code>: <code>cod_ine_mun=28079</code>, que es Madrid, no la Comunitat Valenciana.</li></ul>
+<p><code>90003</code> se guarda: traía <code>x_25830</code> e <code>y_25830</code> vacíos y se repara tomando las coordenadas del <code>WKT</code>.</p>`,
+  erroneoTexto: `id=90001  nombre=None             -> error: Registro sin nombre: se descarta
+id=90002  cod_ine_mun=28079       -> error: El municipio 28079 no pertenece a la Comunitat Valenciana
+id=90003  x_25830/y_25830 vacíos  -> reparado: coordenadas tomadas del WKT (se guarda)`,
+  erroneoInc: [["error", "nombre", "Registro sin nombre: se descarta", "90001"], ["error", "provincia", "El municipio 28079 no pertenece a la Comunitat Valenciana", "90002"]],
+  almacenResto: { entidades: [{ t: "cod_entidad=5 · source_id=90003 · CLUB DE CONVIVENCIA DE TERCERA EDAD EL CISNE", chg: true }] },
+  pasosPropios() {
+    const F = this.ficheroExt;
+    return {
+      cargar: {
+        fase: "Lectura del fichero", fichero: F, funcion: "ValencianaExtractor.cargar(path)",
+        que: "Lee el CSV con csv.DictReader y convierte cada fila en un diccionario columna → valor; las celdas vacías pasan a None.",
+        titulo: "cargar: del CSV a una lista de diccionarios",
+        texto: `<p>Abre el fichero con <code>encoding="utf-8-sig"</code>, que quita el BOM del principio (si no, la primera columna se llamaría <code>\\ufeffWKT</code>), y <code>newline=""</code>, para respetar los campos entre comillas con comas dentro, como <code>"buendiaresidencia@hotmail,com"</code>.</p>
+<p>Solo cambia el formato: no interpreta nada. El email con coma sigue igual; lo arreglará <code>extraer</code>. El pipeline guarda <code>report.total = len(registros)</code>.</p>`,
+        codigo: { f: F, fn: "cargar", hl: [3, 4, 5, 6], src:
+`    def cargar(self, path):
+        """CSV: un diccionario por fila (columna -> valor); las celdas vacías pasan a None."""
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            return [
+                {k: (v or "").strip() or None for k, v in fila.items()}
+                for fila in csv.DictReader(f, delimiter=",")
+            ]` },
+        vista: { tipo: "dict", titulo: "Fila 1135 tras cargar", sub: "dict (1 de 7)", dict: this.registroDict },
+        informe: { total: 7 }
+      },
+      preparar: [{
+        fase: "Lectura del fichero", fichero: "backend/app/etl/extractors/base.py", funcion: "Extractor.preparar(registros, informe)",
+        que: "Agrupa las filas por su clave (columna id) para detectar repetidas; en este fichero no hay ninguna.",
+        titulo: "preparar: buscar duplicados",
+        texto: `<p>Valenciana usa el <code>preparar</code> heredado de <code>Extractor</code>: agrupa por <code>clave(registro)</code>, que aquí es la columna <code>id</code>. Si dos filas tienen el mismo id, conserva la primera y deja un aviso, indicando si eran idénticas.</p>
+<p>No hay repetidos, así que salen los mismos 7 registros y <code>report.duplicados = 7 − 7 = 0</code>.</p>`,
+        codigo: { f: "backend/app/etl/extractors/base.py", fn: "preparar", hl: [3, 4, 5, 7, 8], src:
+`    def preparar(self, registros, informe):
+        grupos = defaultdict(list)
+        for registro in registros:
+            k = self.clave(registro)          # ValencianaExtractor.clave -> registro["id"]
+            (grupos[k] if k else sin_clave).append(registro)
+        for k, filas in grupos.items():
+            if len(filas) > 1:
+                informe.add(mensaje=f"{len(filas)} registros con la misma clave ...", severidad="aviso")
+            resultado.append(filas[0])
+        return resultado + sin_clave` },
+        vista: { tipo: "texto", titulo: "Claves del fichero", sub: "7 filas → 7 registros", texto: "1, 3, 454, 1135, 90001, 90002, 90003\n\nNinguna repetida → duplicados = 0" },
+        informe: { duplicados: 0 }
+      }],
+      extraer: [
+        {
+          fichero: F, funcion: "ValencianaExtractor.extraer · clave() y nombre",
+          que: "Saca el identificador de la fila (id=1135) y el nombre, que es obligatorio; si faltara cualquiera de los dos, el registro se descartaría.",
+          titulo: "Identificador y nombre",
+          texto: `<p><code>clave()</code> devuelve <code>comun.texto(registro["id"])</code>, que se guardará como <code>source_id</code>. <code>comun.Incidencias(informe, "1135")</code> es un atajo para apuntar incidencias de este registro.</p>
+<p><code>comun.texto()</code> quita espacios sobrantes y convierte en <code>None</code> los valores que significan «sin dato» (<code>""</code>, <code>_U</code>, <code>N/A</code>, <code>NULL</code>…).</p>`,
+          codigo: { f: F, fn: "extraer", hl: [2, 3, 7, 8, 9, 10], src:
+`    def extraer(self, registro, informe):
+        source_id = self.clave(registro)
+        inc = comun.Incidencias(informe, source_id)
+        if not source_id:
+            inc.error("source_id", "Registro sin 'id': no se puede identificar")
+            return None
+        nombre = comun.texto(registro.get("nombre"))
+        if not nombre:
+            inc.error("nombre", "Registro sin nombre: se descarta")
+            return None` },
+          ent: { fuente: "valenciana", source_id: "1135", nombre: "VIVIENDA TUTELADA BUENDIA III" }
+        },
+        {
+          fichero: F, funcion: "ValencianaExtractor.extraer · código INE y provincia",
+          que: "Lee cod_ine_mun=46011: tiene 5 dígitos, su prefijo 46 es Valencia y está en PROVINCIAS_CV, y coincide con la columna provincia.",
+          titulo: "Municipio y provincia por el código INE",
+          texto: `<p>En CV el municipio viene con su <strong>código INE</strong>. Si tiene menos de 5 dígitos se completa con ceros (reparado). Los dos primeros dígitos son la provincia: si no es 03, 12 o 46, el registro no es de la Comunitat y se descarta.</p>
+<p>Comprueba también que el texto de la columna <code>provincia</code> («València/Valencia») corresponde a ese código. Si no coincidiera, mandaría el código y se dejaría un aviso.</p>`,
+          codigo: { f: F, fn: "extraer", hl: [1, 6, 7, 10, 11], src:
+`        cod_ine = comun.texto(registro.get("cod_ine_mun"))          # '46011'
+        if cod_ine and cod_ine.isdigit() and len(cod_ine) < 5:
+            inc.reparado("localidad", f"Código INE '{cod_ine}' completado a 5 dígitos")
+            cod_ine = cod_ine.zfill(5)
+        ...
+        provincia_codigo = cod_ine[:2]                               # '46'
+        if provincia_codigo not in PROVINCIAS_CV:
+            inc.error("provincia", f"El municipio {cod_ine} no pertenece a la Comunitat Valenciana")
+            return None
+        provincia_texto = comun.clave(registro.get("provincia") or "")   # 'valenciavalencia'
+        if provincia_texto and not any(n in provincia_texto for n in NOMBRES_PROVINCIA["46"]): ...` },
+          ent: {}, extra: { provincia_codigo: "46", cod_ine: "46011" }
+        },
+        {
+          fichero: F, funcion: "ValencianaExtractor._ambito(registro, inc)",
+          que: "Traduce el sector «PERSONAS CON ENFERMEDAD MENTAL» al ámbito SALUD_MENTAL; el tipo de centro no tiene una regla propia que lo contradiga.",
+          titulo: "Ámbito por sector y tipo de centro",
+          texto: `<p>El ámbito sale de <code>AMBITO_POR_SECTOR</code>. Algunos tipos de centro son más específicos y prevalecen (<code>AMBITO_POR_TIPO_CENTRO</code>): por ejemplo, un CEEM con sector «discapacidad» pasa a SALUD_MENTAL con un aviso.</p>
+<p>«VIVIENDA SUPERVISADA…» no está en esa tabla, así que se usa el sector directamente. Antes de comparar se quitan tildes y se pasa a mayúsculas (<code>_norm</code>).</p>`,
+          codigo: { f: F, fn: "_ambito", hl: [2, 4, 11, 12], src:
+`    def _ambito(registro, inc):
+        sector = _norm(registro.get("sector"))          # 'PERSONAS CON ENFERMEDAD MENTAL'
+        tipo = _norm(registro.get("tipo_centro"))
+        por_sector = AMBITO_POR_SECTOR.get(sector)       # 'SALUD_MENTAL'
+        por_tipo = AMBITO_POR_TIPO_CENTRO.get(tipo)      # None
+        if por_tipo in ("CULTURA_Y_DESARROLLO_COMUNITARIO", "EMPLEO_E_INSERCION_LABORAL"): ...
+        if por_tipo and por_sector and por_tipo != por_sector:
+            inc.aviso("ambito", "El tipo de centro ... contradice el sector ...")
+            return por_tipo
+        if por_sector:
+            return por_sector` },
+          ent: { ambito: "SALUD_MENTAL" }
+        },
+        {
+          fichero: F, funcion: "ValencianaExtractor._coordenadas → geo/coordinates.py utm_to_wgs84(x, y, 30)",
+          que: "Convierte las coordenadas UTM ETRS89 huso 30 (EPSG:25830) a latitud y longitud WGS84 con pyproj y comprueba que caen dentro de la Comunitat.",
+          titulo: "Coordenadas: de UTM a WGS84",
+          texto: `<p>La dirección (<code>domici</code>) se guarda tal cual. CV es la única fuente que trae coordenadas, pero en UTM: <code>x_25830=710218</code>, <code>y_25830=4334057</code>. Si estuvieran vacías se tomarían del <code>WKT</code> (reparado).</p>
+<p><code>utm_to_wgs84</code> usa un <code>Transformer</code> de pyproj de EPSG:25830 a EPSG:4326, o un servicio HTTP si se configura <code>COORDINATES_SERVICE_URL</code>. Si el punto cae fuera de la caja <code>CAJA_CV</code>, se descarta con un aviso.</p>
+<p>El nombre de la localidad sale de la tabla del INE por código: <code>comun.municipio_por_codigo("46011")</code> → «Alberic».</p>`,
+          codigo: { f: F, fn: "_coordenadas", hl: [2, 8, 10], src:
+`    def _coordenadas(registro, inc):
+        x, y = comun.numero(registro.get("x_25830")), comun.numero(registro.get("y_25830"))
+        if x is None or y is None:
+            m = re.search(r"POINT\\s*\\(\\s*([\\d.]+)\\s+([\\d.]+)\\s*\\)", registro.get("WKT") or "")
+            ...  # reparado: coordenadas tomadas del WKT
+        if x is None or y is None:
+            inc.aviso("coordenadas", "Sin coordenadas en el origen"); return None, None
+        latitud, longitud = utm_to_wgs84(x, y, 30)  # EPSG:25830 -> WGS84
+        if not comun.en_rango(latitud, longitud, CAJA_CV): ...  # fuera: se descarta
+        return latitud, longitud` },
+          ent: { direccion: "C/ PICASO Nº. 41", latitud: "39.13033768", longitud: "-0.56799098", localidad_nombre: "Alberic" }
+        },
+        {
+          fichero: "backend/app/etl/extractors/comun.py → backend/app/geo/geocoder.py", funcion: "comun.codigo_postal_por_coordenadas → Geocodificador.codigo_postal_inverso",
+          que: "El CSV no trae código postal: lo pide a Nominatim por geocodificación inversa del punto (primero mira la caché) y obtiene 46269.",
+          titulo: "Código postal por geocodificación inversa",
+          texto: `<p><code>codigo_postal_inverso</code> hace una consulta <code>reverse</code> a Nominatim. <code>_consultar</code> mira antes en la caché (<code>data/cache/geocode.json</code>). Si no está, espera hasta que haya pasado 1,1 s desde la última petición, para respetar el límite de Nominatim.</p>
+<p>Si el CP devuelto fuera de otra provincia (prefijo distinto de 46), se descartaría. Aquí coincide, y se deja un aviso para indicar que el CP no venía en el origen.</p>`,
+          codigo: { f: "backend/app/etl/extractors/comun.py", fn: "codigo_postal_por_coordenadas", hl: [2, 6, 9], src:
+`def codigo_postal_por_coordenadas(inc, latitud, longitud, provincia_codigo):
+    cp = get_geocodificador().codigo_postal_inverso(latitud, longitud)   # '46269'
+    if not cp:
+        inc.aviso("codigo_postal", "Sin CP: la geocodificación inversa no lo ha encontrado"); return None
+    if provincia_codigo and cp[:2] != provincia_codigo:
+        inc.aviso("codigo_postal", f"... CP '{cp}', de otra provincia: se descarta"); return None
+    inc.aviso("codigo_postal", f"CP '{cp}' obtenido por geocodificación inversa de las coordenadas")
+    return cp` },
+          ent: { codigo_postal: "46269" },
+          inc: [["aviso", "codigo_postal", "CP '46269' obtenido por geocodificación inversa de las coordenadas"]]
+        },
+        {
+          fichero: F + " → comun.py", funcion: "comun.telefonos · comun.email · comun.unir_contacto",
+          que: "Construye la descripción (tipo de centro + titular) y el contacto: el teléfono es válido y el email «hotmail,com» se repara a «hotmail.com».",
+          titulo: "Descripción y contacto",
+          texto: `<p>La descripción une <code>tipo_centro</code> y <code>entidad</code> (el titular).</p>
+<p><code>comun.telefonos</code> acepta 9 dígitos que empiecen por 6, 7, 8 o 9: <code>962440276</code> es válido. <code>comun.email</code> cambia las comas y puntos y comas del dominio por puntos (<code>hotmail,com</code> → <code>hotmail.com</code>) y lo apunta como <strong>reparado</strong>. El email de relleno <code>zero@gva.es</code> (<code>EMAILS_RELLENO</code>) se descartaría.</p>
+<p><code>unir_contacto</code> junta los valores con « / » sin repetir ninguno.</p>`,
+          codigo: { f: "backend/app/etl/extractors/comun.py", fn: "_un_email", hl: [5, 6, 7, 8], src:
+`def _un_email(e, inc, relleno):
+    e = e.replace(" ", "").lower()
+    ...
+    if "@" in e:
+        usuario, _, dominio = e.partition("@")
+        reparado = poner_punto_tld(re.sub(r"[,;]+", ".", dominio))   # 'hotmail,com' -> 'hotmail.com'
+        if reparado != dominio:
+            inc.reparado("contacto", f"Email sin punto en el dominio '{e}' -> '{usuario}@{reparado}'")
+            e = f"{usuario}@{reparado}"` },
+          ent: { descripcion: "VIVIENDA SUPERVISADA PARA PERSONAS CON ENFERMEDAD MENTAL CRÓNICA. Titular: MEBUCE SOCIEDAD LIMITADA", contacto: "962440276 / buendiaresidencia@hotmail.com" },
+          inc: [["reparado", "contacto", "Email sin punto en el dominio 'buendiaresidencia@hotmail,com' -> 'buendiaresidencia@hotmail.com'"]]
+        },
+        {
+          fichero: "backend/app/etl/extractors/comun.py", funcion: "comun.nueva_entidad(fuente, source_id, registro, ...)",
+          que: "Monta el diccionario final con todas las claves que espera el loader, pone el nombre oficial de la provincia (código 46) y guarda la fila original en datos_origen.",
+          titulo: "La entidad ya está lista",
+          texto: `<p><code>nueva_entidad</code> parte de un diccionario con todas las claves a <code>None</code> y lo rellena. Así el loader recibe siempre la misma forma. CV no tiene web, así que <code>url</code> queda vacía.</p>
+<p>No lleva ningún código: <code>cod_entidad</code>, el de la localidad y el de la provincia los genera el almacén. La localidad y la provincia van <strong>por nombre</strong>: <code>comun.PROVINCIAS["46"]</code> = «Valencia/València».</p>`,
+          codigo: { f: F, fn: "extraer", hl: [1, 2, 3, 6, 7], src:
+`        return comun.nueva_entidad(
+            self.fuente, source_id, registro,
+            nombre=nombre, ambito=ambito, direccion=direccion, codigo_postal=cp,
+            latitud=latitud, longitud=longitud, descripcion=descripcion,
+            contacto=contacto, url=None,
+            localidad_nombre=localidad_nombre,
+            provincia_nombre=comun.PROVINCIAS[provincia_codigo],
+        )` },
+          ent: { url: null, provincia_nombre: "Valencia/València", datos_origen: '{"WKT": "POINT (710218 4334057)", "id": "1135", …}' }
+        }
+      ]
+    };
+  }
+};
+
+/* ------------------------------------------------------------------ CATALUNYA */
+const CAT = {
+  id: "catalunya", sigla: "CAT", clase: "CatalunyaExtractor", formato: "XML",
+  ficheroExt: "backend/app/etl/extractors/catalunya.py",
+  nombreFichero: "catalunya.xml", ejemploFichero: "backend/tests/fixtures/catalunya.xml",
+  descFichero: "6 entidades: 5 reales elegidas por su problema + 1 errónea añadida a propósito",
+  registro: "540", posicion: "quinto de 6", nombreEntidad: "Associació LIVEMÈDIAperales Artsi Culturesen Xarxa",
+  fuenteTexto:
+`<?xml version="1.0" encoding="utf-8"?>
+<registre_ongd>
+    ...
+    <entitat>
+        <n_mero_registre>540</n_mero_registre>
+        <nom_de_l_entitat>AssociacióLIVEMÈDIAperalesArtsiCulturesenXarxa</nom_de_l_entitat>
+        <naturalesa>Associació</naturalesa>
+        <cif_entitat>G64210768</cif_entitat>
+        <adre_a>CentreNeàpolisRambladel'Exposició61-69</adre_a>
+        <codi_postal>00800</codi_postal>
+        <municipi>VilanovailaGeltrú</municipi>
+        <tel_fon>938101381</tel_fon>
+        <tel_fon_m_bil>660392180</tel_fon_m_bil>
+        <correu_electr_nic>info@lab-livemedianet</correu_electr_nic>
+        <web>http://wwwlab-livemedianet</web>
+    </entitat>
+    ...
+</registre_ongd>`,
+  registroDict: { n_mero_registre: "540", nom_de_l_entitat: "AssociacióLIVEMÈDIAperalesArtsiCulturesenXarxa", naturalesa: "Associació", cif_entitat: "G64210768", adre_a: "CentreNeàpolisRambladel'Exposició61-69", codi_postal: "00800", municipi: "VilanovailaGeltrú", tel_fon: "938101381", tel_fon_m_bil: "660392180", correu_electr_nic: "info@lab-livemedianet", web: "http://wwwlab-livemedianet" },
+  antes: { correctos: 4, reparados: 4, erroneos: 0 },
+  despues: { correctos: 5, reparados: 5 },
+  final: { total: 6, correctos: 5, reparados: 5, erroneos: 1, duplicados: 0 },
+  almacen: { prov: "Barcelona", provCod: 1, provNueva: false, loc: "Vilanova i la Geltrú", locCod: 5, locNueva: true, ent: 5 },
+  restoQue: "Procesa el último registro, 9999, que no tiene nombre: se descarta como erróneo.",
+  restoTexto: `<p>Solo queda <code>9999</code>, añadido a propósito sin <code>nom_de_l_entitat</code>. <code>extraer</code> apunta un <code>error</code> y devuelve <code>None</code>; el pipeline suma uno a <code>erroneos</code> y no llama al loader.</p>`,
+  erroneoTexto: `<entitat>
+    <n_mero_registre>9999</n_mero_registre>
+    <nom_de_l_entitat/>          -> error: Registro sin nombre: se descarta
+    ...
+</entitat>`,
+  erroneoInc: [["error", "nombre", "Registro sin nombre: se descarta", "9999"]],
+  almacenResto: {},
+  pasosPropios() {
+    const F = this.ficheroExt;
+    return {
+      cargar: {
+        fase: "Lectura del fichero", fichero: F, funcion: "CatalunyaExtractor.cargar(path)",
+        que: "Parsea el XML con ElementTree y crea un diccionario por cada <entitat>, con las etiquetas hijas como claves.",
+        titulo: "cargar: del XML a una lista de diccionarios",
+        texto: `<p><code>ET.parse(path).getroot()</code> devuelve <code>&lt;registre_ongd&gt;</code>; <code>findall("entitat")</code> recorre cada entidad y <code>{campo.tag: campo.text}</code> la convierte en un diccionario. Los elementos vacíos (<code>&lt;web/&gt;</code>) dan <code>None</code>.</p>
+<p>Los valores salen tal cual del origen: los textos sin espacios, el CP <code>00800</code> o el email sin punto se arreglan después, en <code>extraer</code>. El pipeline guarda <code>report.total = 6</code>.</p>`,
+        codigo: { f: F, fn: "cargar", hl: [3, 4, 5, 6], src:
+`    def cargar(self, path):
+        """XML: un diccionario por cada <entitat>, con las etiquetas hijas como claves."""
+        raiz = ET.parse(path).getroot()
+        return [
+            {campo.tag: (campo.text or "").strip() or None for campo in entitat}
+            for entitat in raiz.findall("entitat")
+        ]` },
+        vista: { tipo: "dict", titulo: "Entidad 540 tras cargar", sub: "dict (5 de 6)", dict: this.registroDict },
+        informe: { total: 6 }
+      },
+      preparar: [
+        {
+          fase: "Lectura del fichero", fichero: F + " → base.py", funcion: "CatalunyaExtractor.preparar → super().preparar",
+          que: "Agrupa las entidades por n_mero_registre (quitando los puntos de los miles, '1.005' → '1005') para detectar repetidas; no hay ninguna.",
+          titulo: "preparar: buscar duplicados",
+          texto: `<p>Catalunya sobrescribe <code>preparar</code>, pero lo primero que hace es llamar al de <code>Extractor</code> (<code>super().preparar</code>). Este agrupa por <code>clave()</code> y conserva la primera fila de cada grupo, dejando un aviso si hay más de una.</p>
+<p><code>clave()</code> quita los puntos de los miles para que <code>1.005</code> y <code>1005</code> se reconozcan como el mismo registro. Aquí no hay repetidos: <code>duplicados = 0</code>.</p>`,
+          codigo: { f: F, fn: "clave / preparar", hl: [2, 3, 6], src:
+`    def clave(self, registro):
+        numero = comun.texto(registro.get("n_mero_registre"))
+        return numero.replace(".", "") if numero else None  # '1.005' -> '1005'
+
+    def preparar(self, registros, informe):
+        registros = super().preparar(registros, informe)       # duplicados (base.py)
+        ...` },
+          vista: { tipo: "texto", titulo: "Claves del fichero", sub: "6 entidades → 6 registros", texto: "306, 535, 318, 788, 540, 9999\n\nNinguna repetida → duplicados = 0" },
+          informe: { duplicados: 0 }
+        },
+        {
+          fase: "Lectura del fichero", fichero: "backend/app/etl/clasificador_ambito.py", funcion: "ClasificadorAmbito.clasificar(entidades)",
+          que: "Envía a la IA, en lotes de 40, el nombre, la naturaleza jurídica y la web de las entidades que aún no tienen ámbito en la caché.",
+          titulo: "preparar: ámbito con IA, para todo el fichero de una vez",
+          texto: `<p>La fuente no dice a qué colectivo atiende cada ONGD. Por eso, antes del bucle, <code>preparar</code> pide a una IA que elija uno de los 12 ámbitos de <code>comun.AMBITOS</code>. Lo hace para todo el fichero en lotes (<code>TAMANO_LOTE = 40</code>), no registro a registro, para gastar menos peticiones.</p>
+<p>Los resultados se guardan en <code>data/cache/ambitos.json</code>. La entidad 540 ya estaba en la caché, así que no se llama a la IA. Si la IA no está disponible (sin clave o con <code>CLASIFICACION_IA_ACTIVA=false</code>), las entidades que no estén en la caché reciben el ámbito por defecto, con un aviso.</p>`,
+          codigo: { f: F, fn: "preparar", hl: [2, 3, 4, 10], src:
+`        clasificador = get_clasificador()
+        entidades = [d for d in map(self._datos_ia, registros) if d["nombre"]]
+        # _datos_ia: {"nombre": separado, "naturalesa": "Associació", "web": ...}
+        if not clasificador.disponible:
+            ...  # aviso: entidades sin ámbito en la caché reciben el ámbito por defecto
+            return registros
+        nuevas = clasificador.clasificar(entidades)   # solo las que no están en la caché
+        if nuevas:
+            informe.add(mensaje=f"{nuevas} entidades clasificadas por ámbito con IA ...", severidad="aviso")
+        return registros` },
+          vista: { tipo: "texto", titulo: "Lo que se envía a la IA por la 540", sub: "_datos_ia", texto:
+`{"nombre": "Associació LIVEMÈDIAperales Artsi Culturesen Xarxa",
+ "naturalesa": "Associació",
+ "web": "http://wwwlab-livemedianet"}
+
+En data/cache/ambitos.json -> CULTURA_Y_DESARROLLO_COMUNITARIO` }
+        }
+      ],
+      extraer: [
+        {
+          fichero: F, funcion: "CatalunyaExtractor.extraer · clave() y _separar(nombre)",
+          que: "Identifica la entidad (540) y separa el nombre, que llega sin espacios, insertando un espacio en cada paso de minúscula a mayúscula.",
+          titulo: "Identificador y nombre sin espacios",
+          texto: `<p>En esta fuente los textos llegan <strong>sin espacios</strong>. <code>_separar</code> llama a <code>comun.separar_palabras</code>, una heurística que inserta un espacio donde una minúscula va seguida de una mayúscula.</p>
+<p>No separa las preposiciones en minúscula («peralesArtsi» → «perales Artsi»), así que el resultado se marca como <strong>aviso</strong> para revisarlo. El nombre es obligatorio: sin él, el registro se descarta.</p>`,
+          codigo: { f: F, fn: "extraer / _separar", hl: [2, 7, 13, 14], src:
+`    def extraer(self, registro, informe):
+        source_id = self.clave(registro)                      # '540'
+        inc = comun.Incidencias(informe, source_id)
+        if not source_id:
+            inc.error("source_id", "..."); return None
+        # E.nombre (obligatorio)
+        nombre = self._separar(registro.get("nom_de_l_entitat"), "nombre", inc)
+        if not nombre:
+            inc.error("nombre", "Registro sin nombre: se descarta"); return None
+
+    def _separar(valor, campo, inc, numeros=False):
+        t = comun.texto(valor)
+        nuevo = comun.separar_palabras(t, numeros=numeros)
+        if nuevo != t: inc.aviso(campo, f"Texto sin espacios '{t}': separación heurística -> '{nuevo}' (revisar)")` },
+          ent: { fuente: "catalunya", source_id: "540", nombre: "Associació LIVEMÈDIAperales Artsi Culturesen Xarxa" },
+          inc: [["aviso", "nombre", "Texto sin espacios 'AssociacióLIVEMÈDIAperalesArtsiCulturesenXarxa': separación heurística -> 'Associació LIVEMÈDIAperales Artsi Culturesen Xarxa' (revisar)"]]
+        },
+        {
+          fichero: F, funcion: "CatalunyaExtractor._separar(adre_a, numeros=True)",
+          que: "Separa también la dirección; con numeros=True además mete un espacio entre letras y números («Exposició61-69» → «Exposició 61-69»).",
+          titulo: "Dirección sin espacios",
+          texto: `<p>Es la misma heurística con <code>numeros=True</code>, para que el número de la calle quede separado. Si la dirección quedara vacía, solo se dejaría un aviso «Sin dirección»: no es un campo obligatorio.</p>`,
+          codigo: { f: F, fn: "extraer", hl: [1], src:
+`        direccion = self._separar(registro.get("adre_a"), "direccion", inc, numeros=True)
+        if not direccion:
+            inc.aviso("direccion", "Sin dirección")` },
+          ent: { direccion: "Centre Neàpolis Rambladel'Exposició 61-69" },
+          inc: [["aviso", "direccion", "Texto sin espacios 'CentreNeàpolisRambladel'Exposició61-69': separación heurística -> 'Centre Neàpolis Rambladel'Exposició 61-69' (revisar)"]]
+        },
+        {
+          fichero: F + " → comun.py", funcion: "CatalunyaExtractor._municipio → comun.municipio_por_nombre",
+          que: "Busca «VilanovailaGeltrú» en la tabla de municipios del INE comparando sin espacios ni tildes, y obtiene el nombre oficial «Vilanova i la Geltrú» (INE 08307).",
+          titulo: "Municipio restaurado con la tabla del INE",
+          texto: `<p>La heurística no sabría separar «VilanovailaGeltrú». En su lugar, <code>municipio_por_nombre</code> compara con la tabla <code>data/ref/municipios.csv</code> (INE, 1-1-2026) usando <code>comun.clave()</code>, que quita tildes, espacios y signos: «vilanovailageltru» coincide.</p>
+<p>Solo busca en las provincias catalanas (<code>PROVINCIAS_CAT = 08, 17, 25, 43</code>). Como el nombre cambia, es una <strong>reparación</strong>. Si no estuviera en la tabla, se separaría con la heurística y quedaría un aviso.</p>`,
+          codigo: { f: F, fn: "_municipio", hl: [3, 5, 6, 7], src:
+`    def _municipio(valor, inc):
+        t = comun.texto(valor)                                   # 'VilanovailaGeltrú'
+        encontrado = comun.municipio_por_nombre(t, PROVINCIAS_CAT)
+        if encontrado:
+            codigo, oficial = encontrado                         # ('08307', 'Vilanova i la Geltrú')
+            if oficial != t:
+                inc.reparado("localidad", f"Municipio '{t}' -> '{oficial}' (tabla INE)")
+            return oficial, codigo` },
+          ent: { localidad_nombre: "Vilanova i la Geltrú" },
+          inc: [["reparado", "localidad", "Municipio 'VilanovailaGeltrú' -> 'Vilanova i la Geltrú' (tabla INE)"]]
+        },
+        {
+          fichero: F + " → comun.py", funcion: "CatalunyaExtractor._codigo_postal → comun.codigo_postal / cp_valido",
+          que: "El CP «00800» tiene un formato correcto, pero la provincia 00 no existe: lo corrige con la provincia del municipio (08) → «08800».",
+          titulo: "Código postal con provincia imposible",
+          texto: `<p><code>comun.codigo_postal</code> comprueba el formato: 5 dígitos, o 4, que se completan con un 0. <code>cp_valido</code> comprueba que los dos primeros dígitos son una provincia de verdad. «00» no lo es.</p>
+<p>Como el municipio sí se reconoció (INE <code>08307</code>), se cambia el prefijo por el de su provincia: <strong>reparado</strong>. Con el CP válido, la provincia del registro es <code>"08"</code>.</p>`,
+          codigo: { f: F, fn: "_codigo_postal", hl: [2, 5, 6, 7, 8], src:
+`    def _codigo_postal(valor, municipio_ine, inc):
+        cp = comun.codigo_postal(valor, inc)                     # '00800' (formato válido)
+        ...
+        if not comun.cp_valido(cp):                              # '00' no es una provincia
+            if municipio_ine:
+                nuevo = municipio_ine[:2] + cp[2:]               # '08' + '800'
+                inc.reparado("codigo_postal", f"CP '{cp}' con provincia inexistente -> '{nuevo}' ...")
+                return nuevo` },
+          ent: { codigo_postal: "08800" }, extra: { provincia_codigo: "08" },
+          inc: [["reparado", "codigo_postal", "CP '00800' con provincia inexistente -> '08800' (provincia del municipio)"]]
+        },
+        {
+          fichero: F + " → comun.py", funcion: "NATURALESA · comun.telefonos · comun.email · comun.unir_contacto",
+          que: "La descripción es la naturaleza jurídica. Los dos teléfonos son válidos; al email le falta el punto del dominio y se repara («lab-livemedianet» → «lab-livemedia.net»).",
+          titulo: "Descripción y contacto",
+          texto: `<p><code>NATURALESA</code> es un diccionario cerrado que restaura los espacios de forma exacta («DelegacióFundació» → «Delegació Fundació»). Aquí «Associació» ya está bien.</p>
+<p><code>comun.email</code> llama a <code>poner_punto_tld</code>, que reconoce un dominio de primer nivel conocido pegado al final (<code>TLDS</code>: net, com, org, cat…) y le añade el punto: <strong>reparado</strong>.</p>`,
+          codigo: { f: F, fn: "extraer", hl: [2, 4, 5, 6], src:
+`        naturalesa = comun.texto(registro.get("naturalesa"))
+        descripcion = NATURALESA.get(naturalesa or "") or (comun.separar_palabras(naturalesa) if naturalesa else None)
+        # E.contacto
+        tels = comun.telefonos([registro.get("tel_fon"), registro.get("tel_fon_m_bil")], inc)
+        correo = comun.email(registro.get("correu_electr_nic"), inc)
+        contacto = comun.unir_contacto([*tels, correo])` },
+          ent: { descripcion: "Associació", contacto: "938101381 / 660392180 / info@lab-livemedia.net" },
+          inc: [["reparado", "contacto", "Email sin punto en el dominio 'info@lab-livemedianet' -> 'info@lab-livemedia.net'"]]
+        },
+        {
+          fichero: "backend/app/etl/extractors/comun.py → backend/app/geo/geocoder.py", funcion: "comun.geolocalizar → Geocodificador.buscar",
+          que: "El XML no trae coordenadas: busca en Nominatim la calle + municipio + CP; no la encuentra y cae al centro del municipio (coordenadas aproximadas).",
+          titulo: "Coordenadas por geocodificación",
+          texto: `<p><code>buscar</code> prueba dos consultas en orden:</p>
+<ul><li><strong>Dirección</strong>: búsqueda estructurada con <code>street</code>, <code>city</code> y <code>postalcode</code>. Con la dirección mal separada no da resultado.</li>
+<li><strong>Municipio</strong>: «Vilanova i la Geltrú, Barcelona, España». Esta sí: 41.2242, 1.7256.</li></ul>
+<p>Descarta cualquier resultado cuyo CP sea de otra provincia y las calles con el mismo nombre en otro municipio. Las respuestas se guardan en <code>data/cache/geocode.json</code>. El CP del resultado solo se usa si se encontró la dirección exacta. Al ser el centro del municipio, se deja un <strong>aviso</strong>.</p>`,
+          codigo: { f: "backend/app/geo/geocoder.py", fn: "Geocodificador.buscar", hl: [3, 4, 6, 9, 11], src:
+`    def buscar(self, calle, municipio, cp, provincia, provincia_codigo):
+        intentos = []
+        if calle and (municipio or cp):
+            intentos.append(("direccion", {"street": calle, "city": municipio, "postalcode": cp, ...}))
+        if municipio:
+            intentos.append(("municipio", {"q": "Vilanova i la Geltrú, Barcelona, España"}))
+        for precision, params in intentos:
+            datos = self._consultar("search", {...})        # caché o Nominatim (1 petición / 1,1 s)
+            if not datos: continue
+            if provincia_codigo and cp_lugar and cp_lugar[:2] != provincia_codigo: continue
+            return Resultado(lat, lon, cp_lugar, precision)  # precision = "municipio"` },
+          ent: { latitud: "41.2241992", longitud: "1.7256327" },
+          inc: [["aviso", "coordenadas", "Dirección no encontrada: coordenadas aproximadas del municipio 'Vilanova i la Geltrú'"]]
+        },
+        {
+          fichero: F + " → comun.py", funcion: "comun.url · _ambito · comun.nueva_entidad",
+          que: "Repara la web (le faltaban los puntos), toma el ámbito de la caché de la IA y monta el diccionario final con la provincia «Barcelona».",
+          titulo: "Web, ámbito y entidad final",
+          texto: `<p><code>comun.url</code> devuelve los puntos de <code>www.</code> y del dominio: <code>http://wwwlab-livemedianet</code> → <code>http://www.lab-livemedia.net</code> (<strong>reparado</strong>).</p>
+<p><code>_ambito</code> lee el ámbito que clasificó la IA en <code>preparar</code>: <code>CULTURA_Y_DESARROLLO_COMUNITARIO</code>. <code>nueva_entidad</code> completa todas las claves; la provincia va por nombre, <code>comun.PROVINCIAS["08"]</code> = «Barcelona».</p>`,
+          codigo: { f: F, fn: "extraer", hl: [1, 3, 4, 7], src:
+`        return comun.nueva_entidad(
+            self.fuente, source_id, registro,
+            nombre=nombre, ambito=self._ambito(registro, inc), direccion=direccion, codigo_postal=cp,
+            latitud=latitud, longitud=longitud, descripcion=descripcion, contacto=contacto,
+            url=comun.url(registro.get("web"), inc),
+            localidad_nombre=localidad_nombre,
+            provincia_nombre=comun.PROVINCIAS.get(provincia_codigo or ""),
+        )` },
+          ent: { ambito: "CULTURA_Y_DESARROLLO_COMUNITARIO", url: "http://www.lab-livemedia.net", provincia_nombre: "Barcelona", datos_origen: '{"n_mero_registre": "540", "nom_de_l_entitat": "AssociacióLIVE…", …}' },
+          inc: [["reparado", "url", "URL con puntos perdidos 'http://wwwlab-livemedianet' -> 'http://www.lab-livemedia.net'"]]
+        }
+      ]
+    };
+  }
+};
+
+/* ------------------------------------------------------------------ CANARIAS */
+const CAN = {
+  id: "canarias", sigla: "CAN", clase: "CanariasExtractor", formato: "JSON",
+  ficheroExt: "backend/app/etl/extractors/canarias.py",
+  nombreFichero: "canarias.json", ejemploFichero: "backend/tests/fixtures/canarias.json",
+  descFichero: "8 filas: 7 reales (dos son la misma entidad en dos subáreas) + 1 errónea añadida a propósito",
+  registro: "ERE2021TF00082", posicion: "cuarto de 7", nombreEntidad: "Asoc. Real Soc. Económica Amigos País Gran Canaria",
+  fuenteTexto:
+`[
+  ...
+  {
+    "nif": "G35229996",
+    "denominacion": "Asoc. Real Soc. Económica Amigos País Gran Canaria",
+    "numero_registro": "ERE2021TF00082",
+    "direccion_tipo_via": "Plaza",
+    "direccion_nombre_via": "Plaza De La Real Sociedad Econ. Amigos Del País",
+    "direccion_numero": "1",
+    "direccion_complemento": "1 1",
+    "direccion_provincia_id": "35",
+    "direccion_municipio_id": "35001",
+    "direccion_municipio_nombre": "Palmas de Gran Canaria (Las)",
+    "telefono_1": "(34)928334341",
+    "telefono_2": "(34)298641241",
+    "pagina_web": "_U",
+    "area_id": "09", "area_nombre": "Voluntariado",
+    "subarea_id": "5",
+    "subarea_nombre": "Protección Del Medio Ambiente Y Defensa Del Medio Rural"
+  },
+  {
+    "numero_registro": "ERE2021TF00082",      <- la misma entidad otra vez
+    ...                                        (mismos datos)
+    "subarea_id": "1",
+    "subarea_nombre": "Cooperación Y Solidaridad Internacional"
+  },
+  ...
+]`,
+  registroDict: { numero_registro: "ERE2021TF00082", denominacion: "Asoc. Real Soc. Económica Amigos País Gran Canaria", direccion_tipo_via: "Plaza", direccion_nombre_via: "Plaza De La Real Sociedad Econ. Amigos Del País", direccion_numero: "1", direccion_complemento: "1 1", direccion_provincia_id: "35", direccion_municipio_id: "35001", direccion_municipio_nombre: "Palmas de Gran Canaria (Las)", telefono_1: "(34)928334341", telefono_2: "(34)298641241", pagina_web: "_U", area_id: "09", subarea_id: "5", "_filas": "[fila subárea 5, fila subárea 1]  ← añadido por preparar" },
+  antes: { correctos: 3, reparados: 3, erroneos: 0 },
+  despues: { correctos: 4, reparados: 4 },
+  final: { total: 8, correctos: 6, reparados: 5, erroneos: 1, duplicados: 1 },
+  almacen: { prov: "Las Palmas", provCod: 1, provNueva: false, loc: "Las Palmas de Gran Canaria", locCod: 1, locNueva: false, ent: 4 },
+  restoQue: "Procesa los 3 registros que quedan: dos se guardan (uno con sede en Madrid) y ERE2099CA99999, sin denominación, se descarta.",
+  restoTexto: `<p>Quedan tres registros:</p>
+<ul><li><code>ERE2006CA00012</code>: área «Varios», subárea D → MIGRACION. Se guarda.</li>
+<li><code>ERE1997CA00001</code>: sede en Madrid. Se mantiene con un aviso; crea la provincia y la localidad «Madrid».</li>
+<li><code>ERE2099CA99999</code>: añadido a propósito con la denominación en blanco. Es <code>error</code> y suma a <code>erroneos</code>.</li></ul>`,
+  erroneoTexto: `{
+  "numero_registro": "ERE2099CA99999",
+  "denominacion": "  ",        -> error: Registro sin denominación: se descarta
+  ...
+}`,
+  erroneoInc: [["error", "nombre", "Registro sin denominación: se descarta", "ERE2099CA99999"]],
+  almacenResto: { entidades: [{ t: "cod_entidad=5 · source_id=ERE2006CA00012 · Equinoccio De La Comunidad Ecuatoriana…", chg: true }, { t: "cod_entidad=6 · source_id=ERE1997CA00001 · Fundacion A N A R (Madrid)", chg: true }], provincias: [{ t: "codigo=2 · nombre=Madrid", chg: true }], localidades: [{ t: "codigo=2 · nombre=Madrid · provincia_codigo=2", chg: true }] },
+  pasosPropios() {
+    const F = this.ficheroExt;
+    return {
+      cargar: {
+        fase: "Lectura del fichero", fichero: F, funcion: "CanariasExtractor.cargar(path)",
+        que: "Lee el JSON con json.load y comprueba que es una lista de objetos; si no lo fuera, lanzaría ValueError y la carga quedaría «fallida».",
+        titulo: "cargar: el JSON ya es una lista",
+        texto: `<p>La fuente ya está en JSON, así que <code>cargar</code> casi no hace nada: abre el fichero (<code>utf-8-sig</code> por si trae BOM) y valida su estructura <strong>antes</strong> de procesar. Así un fichero mal formado da un error claro y no falla a mitad de la carga.</p>
+<p>Los valores siguen como en el origen: <code>_U</code> («desconocido») no se toca aquí. Salen 8 filas: <code>report.total = 8</code>.</p>`,
+        codigo: { f: F, fn: "cargar", hl: [3, 4, 5, 6, 7], src:
+`    def cargar(self, path):
+        """La fuente ya es JSON: solo se comprueba que es una lista de objetos."""
+        with open(path, encoding="utf-8-sig") as f:
+            datos = json.load(f)
+        if not isinstance(datos, list) or not all(isinstance(r, dict) for r in datos):
+            raise ValueError("El JSON de Canarias debe ser una lista de objetos")
+        return datos` },
+        vista: { tipo: "texto", titulo: "Lista tras cargar", sub: "list[dict] de 8", texto:
+`[0] ERE1986CA00001  Asociacion Adepsi
+[1] ERE1986CA00002  Radio Ecca Fundacion Canaria
+[2] ERE2005CA00017  Instituto De Salud Integral
+[3] ERE2021TF00082  Asoc. Real Soc. Económica ...  subárea 5
+[4] ERE2021TF00082  Asoc. Real Soc. Económica ...  subárea 1   <- repetida
+[5] ERE2006CA00012  Equinoccio De La Comunidad Ecuatoriana ...
+[6] ERE1997CA00001  Fundacion A N A R
+[7] ERE2099CA99999  (denominación en blanco)` },
+        informe: { total: 8 }
+      },
+      preparar: [{
+        fase: "Lectura del fichero", fichero: F, funcion: "CanariasExtractor.preparar(registros, informe)",
+        que: "Encuentra dos filas con numero_registro ERE2021TF00082 (la misma entidad en dos subáreas) y las fusiona en un solo registro con la lista _filas.",
+        titulo: "preparar: fusionar la entidad repetida",
+        texto: `<p>En Canarias una entidad aparece <strong>una vez por cada subárea</strong> en la que está inscrita. Descartar las repetidas perdería información, así que Canarias sobrescribe <code>preparar</code> para <strong>fusionarlas</strong>: se queda con la primera fila y le añade <code>_filas</code> con todas.</p>
+<p>Deja un aviso de duplicado (y avisaría también si los nombres fueran distintos). De 8 filas salen 7 registros: <code>report.duplicados = 8 − 7 = 1</code>.</p>`,
+        codigo: { f: F, fn: "preparar", hl: [4, 5, 9, 10, 13, 14], src:
+`    def preparar(self, registros, informe):
+        """La misma entidad aparece una vez por subárea: se FUSIONAN las filas con el mismo numero_registro."""
+        for r in registros:
+            k = self.clave(r)                       # numero_registro
+            (grupos[k] if k else sin_clave).append(r)
+        for k, filas in grupos.items():
+            if len(filas) == 1:
+                resultado.append(filas[0]); continue
+            informe.add(mensaje=f"{len(filas)} filas con el mismo numero_registro (una por subárea): "
+                                "se fusionan en una entidad", severidad="aviso", source_id=k, campo="duplicado")
+            fusionado = dict(filas[0])
+            fusionado["_filas"] = filas
+            resultado.append(fusionado)
+        return resultado + sin_clave` },
+        vista: { tipo: "texto", titulo: "Antes y después", sub: "8 filas → 7 registros", texto:
+`[3] ERE2021TF00082  subárea 5  ┐
+[4] ERE2021TF00082  subárea 1  ┘─> 1 registro con
+                                   _filas = [subárea 5, subárea 1]` },
+        informe: { duplicados: 1 },
+        inc: [["aviso", "duplicado", "2 filas con el mismo numero_registro (una por subárea): se fusionan en una entidad"]]
+      }],
+      extraer: [
+        {
+          fichero: F, funcion: "CanariasExtractor.extraer · _filas, clave() y denominación",
+          que: "Recupera las 2 filas fusionadas, identifica la entidad por numero_registro y comprueba que tiene denominación.",
+          titulo: "Identificador y nombre",
+          texto: `<p><code>filas</code> son las dos filas fusionadas (o solo la fila, si la entidad no estaba repetida). El identificador es <code>numero_registro</code> y el nombre es <code>denominacion</code>, que es obligatorio.</p>`,
+          codigo: { f: F, fn: "extraer", hl: [2, 3, 4, 8, 9], src:
+`    def extraer(self, registro, informe):
+        filas = registro.get("_filas") or [registro]       # 2 filas
+        source_id = self.clave(registro)                   # 'ERE2021TF00082'
+        inc = comun.Incidencias(informe, source_id)
+        if not source_id:
+            inc.error("source_id", "..."); return None
+        # E.nombre (obligatorio)
+        nombre = comun.texto(registro.get("denominacion"))
+        if not nombre:
+            inc.error("nombre", "Registro sin denominación: se descarta"); return None` },
+          ent: { fuente: "canarias", source_id: "ERE2021TF00082", nombre: "Asoc. Real Soc. Económica Amigos País Gran Canaria" }
+        },
+        {
+          fichero: F, funcion: "CanariasExtractor._ambito (por fila) · _descripcion(filas)",
+          que: "Calcula el ámbito de cada fila: las dos son del área 09 (Voluntariado) → VOLUNTARIADO. La descripción junta los nombres de las dos subáreas.",
+          titulo: "Ámbito y descripción con varias filas",
+          texto: `<p>Cada fila tiene su área. El ámbito sale de <code>area_id</code> (<code>AMBITO_POR_AREA</code>), y para el área 08 «Varios» de <code>subarea_id</code>. Se usan los códigos y no los nombres porque son más estables.</p>
+<p>Con varias filas se elige el ámbito <strong>más específico</strong>: el primero que no sea VOLUNTARIADO. Aquí las dos son voluntariado, así que queda <code>VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA</code>. Las subáreas no caben en un solo ámbito y van a la <strong>descripción</strong>, separadas por «; ».</p>`,
+          codigo: { f: F, fn: "extraer / _ambito", hl: [1, 2, 3], src:
+`        ambitos = [self._ambito(f, inc if i == 0 else None) for i, f in enumerate(filas)]
+        ambito = next((a for a in ambitos if a != VOLUNTARIADO), ambitos[0])
+        descripcion = self._descripcion(filas)       # subarea_nombre de cada fila, sin repetir
+
+    def _ambito(fila, inc):
+        area = comun.texto(fila.get("area_id"))      # '09'
+        if area == "08": ...                         # 'Varios': se decide por subarea_id
+        if area in AMBITO_POR_AREA:
+            return AMBITO_POR_AREA[area]             # '09' -> VOLUNTARIADO` },
+          ent: { ambito: "VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA", descripcion: "Protección Del Medio Ambiente Y Defensa Del Medio Rural; Cooperación Y Solidaridad Internacional" }
+        },
+        {
+          fichero: F + " → comun.py", funcion: "CanariasExtractor._provincia · _municipio → comun.municipio_por_nombre",
+          que: "Provincia 35 (Las Palmas), coherente con el municipio. Busca «Palmas de Gran Canaria (Las)» en la tabla del INE por nombre y obtiene «Las Palmas de Gran Canaria».",
+          titulo: "Provincia y municipio",
+          texto: `<p>Ojo: <code>direccion_municipio_id</code> es una numeración <strong>propia</strong> de la fuente, no el código INE (35001 aquí es Las Palmas; en el INE es Agaete). Por eso solo se usa su prefijo, que sí es la provincia.</p>
+<p><code>_provincia</code> valida <code>"35"</code>. Si viniera <code>_U</code>, se deduciría del prefijo del municipio (reparado). El nombre del municipio se busca <strong>por nombre</strong> en la tabla del INE, que además pone delante el artículo pospuesto: «Palmas de Gran Canaria (Las)» → «Las Palmas de Gran Canaria».</p>`,
+          codigo: { f: F, fn: "extraer / _municipio", hl: [1, 4, 5, 9, 11], src:
+`        municipio_id = comun.texto(registro.get("direccion_municipio_id"))     # '35001' (no es INE)
+        ...
+        provincia_codigo = self._provincia(registro.get("direccion_provincia_id"), municipio_id, inc)  # '35'
+        localidad_nombre = self._municipio(registro.get("direccion_municipio_nombre"), provincia_codigo, inc)
+
+    def _municipio(valor, provincia_codigo, inc):
+        nombre = comun.texto(valor)                     # 'Palmas de Gran Canaria (Las)'
+        if not nombre: inc.aviso("localidad", "Municipio desconocido ('_U') ..."); return None
+        encontrado = comun.municipio_por_nombre(nombre, (provincia_codigo,))
+        if encontrado:
+            return encontrado[1]                        # 'Las Palmas de Gran Canaria'
+        return comun.reordenar_articulo(nombre)` },
+          ent: { localidad_nombre: "Las Palmas de Gran Canaria" }, extra: { provincia_codigo: "35" }
+        },
+        {
+          fichero: "backend/app/etl/extractors/comun.py", funcion: "comun.telefonos([telefono_1, telefono_2], inc)",
+          que: "Quita el prefijo (34) de los dos teléfonos: 928334341 es válido; 298641241 empieza por 2, no es un teléfono español y se descarta con un aviso.",
+          titulo: "Teléfonos",
+          texto: `<p>Quita todo lo que no sea dígito y el prefijo internacional (<code>34</code>, <code>0034</code>). Si quedan 18 dígitos, los trata como dos números pegados. Solo acepta 9 dígitos que empiecen por 6, 7, 8 o 9.</p>
+<p>El segundo teléfono no cumple: se descarta con un <strong>aviso</strong>, sin tocar el resto del registro.</p>`,
+          codigo: { f: "backend/app/etl/extractors/comun.py", fn: "telefonos", hl: [3, 4, 6, 7, 9], src:
+`    for valor in valores:                                    # ['(34)928334341', '(34)298641241']
+        for parte in re.split(r"[\\n/;,]+", valor):
+            digitos = re.sub(r"\\D", "", sin_ext)            # '34928334341'
+            digitos = re.sub(r"^(0034|34)+(?=\\d{9}$)", "", digitos)   # '928334341'
+            for t in trozos:
+                if re.fullmatch(r"[6789]\\d{8}", t):
+                    validos.append(t)
+                else:
+                    inc.aviso("contacto", f"Teléfono no válido '{parte.strip()}': se descarta")` },
+          ent: { contacto: "928334341" },
+          inc: [["aviso", "contacto", "Teléfono no válido '(34)298641241': se descarta"]]
+        },
+        {
+          fichero: F, funcion: "CanariasExtractor._direccion(registro, inc)",
+          que: "Une tipo de vía, nombre, número y complemento; como el nombre ya empieza por «Plaza», quita el tipo de vía repetido.",
+          titulo: "Dirección: quitar repeticiones",
+          texto: `<p>La dirección viene en cuatro campos. <code>_direccion</code> los une y corrige los problemas típicos de esta fuente:</p>
+<ul><li>tipos de vía abreviados (<code>TIPOS_VIA</code>: «Avda» → «Avenida»);</li><li>«C/» dentro del nombre;</li><li>el tipo de vía repetido al principio del nombre (este caso);</li><li>el número repetido al final del nombre.</li></ul>
+<p>Si cambia algo, se apunta como <strong>reparado</strong> con el valor original y el nuevo.</p>`,
+          codigo: { f: F, fn: "_direccion", hl: [5, 6, 7, 9, 10, 11], src:
+`        tipo = comun.texto(r.get("direccion_tipo_via"))          # 'Plaza'
+        via = comun.texto(r.get("direccion_nombre_via"))         # 'Plaza De La Real Sociedad ...'
+        original = " ".join(p for p in (tipo, via, numero, complemento) if p)
+        tipo_completo = TIPOS_VIA.get((tipo or "").lower(), tipo)
+        primera = comun.clave(via.split(" ")[0])                  # 'plaza'
+        if tipo_completo and primera in {comun.clave(tipo or ""), comun.clave(tipo_completo)}:
+            tipo_completo = None; reparaciones.append("tipo de vía repetido")
+        ...
+        direccion = " ".join(p for p in (tipo_completo, via) if p)
+        direccion += "".join(f", {p}" for p in (numero, complemento) if p)
+        if reparaciones: inc.reparado("direccion", f"Dirección '{original}' -> '{direccion}' (...)")` },
+          ent: { direccion: "Plaza De La Real Sociedad Econ. Amigos Del País, 1, 1 1" },
+          inc: [["reparado", "direccion", "Dirección 'Plaza Plaza De La Real Sociedad Econ. Amigos Del País 1 1 1' -> 'Plaza De La Real Sociedad Econ. Amigos Del País, 1, 1 1' (tipo de vía repetido)"]]
+        },
+        {
+          fichero: "backend/app/etl/extractors/comun.py → backend/app/geo/geocoder.py", funcion: "comun.geolocalizar → Geocodificador.buscar",
+          que: "La fuente no tiene coordenadas ni CP: busca la dirección en Nominatim, no la encuentra y usa el centro de Las Palmas de Gran Canaria; el CP queda vacío.",
+          titulo: "Coordenadas y código postal por geocodificación",
+          texto: `<p>Igual que en Catalunya: primero prueba la dirección (calle + municipio) y, si falla, el municipio con su provincia. Aquí solo encuentra el municipio, así que las coordenadas son aproximadas (<strong>aviso</strong>).</p>
+<p>Canarias no tiene CP en el origen. Solo se toma el del geocodificador cuando se encuentra la dirección exacta: el CP del centro de un municipio grande no sería el de la entidad. Por eso queda vacío, con otro aviso.</p>`,
+          codigo: { f: F, fn: "extraer", hl: [1, 2, 3, 5], src:
+`        direccion = self._direccion(registro, inc)
+        latitud, longitud, cp = comun.geolocalizar(inc, direccion, localidad_nombre, None, provincia_codigo)
+        if cp:
+            inc.aviso("codigo_postal", f"CP '{cp}' obtenido por geocodificación (el origen no tiene CP)")
+        else:
+            inc.aviso("codigo_postal", "Sin CP: el origen no lo tiene y la geocodificación no lo ha dado")` },
+          ent: { latitud: "28.1288694", longitud: "-15.4349015", codigo_postal: null },
+          inc: [["aviso", "coordenadas", "Dirección no encontrada: coordenadas aproximadas del municipio 'Las Palmas de Gran Canaria'"], ["aviso", "codigo_postal", "Sin CP: el origen no lo tiene y la geocodificación no lo ha dado"]]
+        },
+        {
+          fichero: F + " → comun.py", funcion: "comun.url · comun.nueva_entidad",
+          que: "pagina_web es «_U», que comun.texto convierte en None. Monta el diccionario final; datos_origen guarda las DOS filas originales.",
+          titulo: "La entidad ya está lista",
+          texto: `<p>Aquí se ve por qué <code>cargar</code> no limpia <code>_U</code>: ese valor significa «desconocido» y se interpreta en un único sitio, <code>comun.NULOS</code>, al llamar a <code>comun.texto</code>. Por eso <code>url</code> queda vacía, sin incidencia.</p>
+<p>Al haber dos filas fusionadas, <code>datos_origen</code> guarda la lista completa, para que no se pierda nada del origen. La provincia va por nombre: <code>comun.PROVINCIAS["35"]</code> = «Las Palmas».</p>`,
+          codigo: { f: F, fn: "extraer", hl: [2, 6, 8], src:
+`        return comun.nueva_entidad(
+            self.fuente, source_id, filas if len(filas) > 1 else registro,
+            nombre=nombre, ambito=ambito, direccion=direccion,
+            codigo_postal=cp, latitud=latitud, longitud=longitud,
+            descripcion=descripcion, contacto=comun.unir_contacto(tels),
+            url=comun.url(registro.get("pagina_web"), inc),          # '_U' -> None
+            localidad_nombre=localidad_nombre,
+            provincia_nombre=comun.PROVINCIAS.get(provincia_codigo or ""),
+        )` },
+          ent: { url: null, provincia_nombre: "Las Palmas", datos_origen: '[{"subarea_id": "5", …}, {"subarea_id": "1", …}]' }
+        }
+      ]
+    };
+  }
+};
+
+/* ------------------------------------------------------------------ montaje de pasos */
+const FUENTES = { valenciana: CV, catalunya: CAT, canarias: CAN };
+const ORDEN_ENT = ["fuente", "source_id", "nombre", "ambito", "direccion", "codigo_postal", "latitud", "longitud", "descripcion", "contacto", "url", "localidad_nombre", "provincia_nombre", "datos_origen"];
+
+function construir(S) {
+  const p = S.pasosPropios();
+  const ini = pasosComunesInicio(S);
+  const extraer = p.extraer.map(x => Object.assign({ fase: "Registro a registro", vista: { tipo: "entidad", titulo: "Entidad en construcción", sub: "dict que devolverá extraer" } }, x));
+  return [...ini, p.cargar, ...p.preparar, pasosBucle(S), ...extraer, ...pasosComunesFinal(S)];
+}
+
+/* Estado acumulado hasta el paso i */
+function estado(pasos, i) {
+  const st = { informe: { total: 0, correctos: 0, reparados: 0, erroneos: 0, duplicados: 0 }, ent: {}, inc: [], almacen: { cargas: [], provincias: [], localidades: [], entidades: [] }, cambiosInf: [], cambiosEnt: [], incNuevas: 0 };
+  for (let k = 0; k <= i; k++) {
+    const P = pasos[k];
+    const actual = k === i;
+    if (P.informe) for (const [c, v] of Object.entries(P.informe)) { if (actual && st.informe[c] !== v) st.cambiosInf.push(c); st.informe[c] = v; }
+    if (P.ent) for (const [c, v] of Object.entries(P.ent)) { st.ent[c] = v; if (actual) st.cambiosEnt.push(c); }
+    if (P.inc) {
+      if (P.nuevoRegistro) st.inc = [];
+      st.inc.push(...P.inc);
+      if (actual) st.incNuevas = P.inc.length;
+    }
+    if (P.almacen) for (const [t, filas] of Object.entries(P.almacen)) {
+      const norm = filas.map(f => typeof f === "string" ? { t: f } : f);
+      if (t === "cargas") st.almacen.cargas = norm.map(f => ({ ...f, chg: actual }));
+      else {
+        for (const f of norm) {
+          const ya = st.almacen[t].findIndex(x => x.t === f.t);
+          const fila = { ...f, chg: actual && !!f.chg, ok: actual && !!f.ok };
+          if (ya >= 0) st.almacen[t][ya] = fila; else st.almacen[t].push(fila);
+        }
+      }
+    }
+    if (!actual) { for (const t in st.almacen) st.almacen[t] = st.almacen[t].map(f => ({ ...f, chg: false, ok: false })); }
+  }
+  return st;
+}
+
+/* ------------------------------------------------------------------ render */
+let fuente = "catalunya", pasos = [], actual = 0;
+
+function valor(v) { return v === null || v === undefined ? '<span class="nulo">None</span>' : esc(v); }
+
+function pintarRail() {
+  const fases = [];
+  pasos.forEach((p, i) => { let f = fases.find(x => x.n === p.fase); if (!f) fases.push(f = { n: p.fase, items: [] }); f.items.push(i); });
+  $("rail").innerHTML = fases.map(f => `<div class="fase"><h3>${esc(f.n)}</h3><ol>${f.items.map(i =>
+    `<li><button type="button" data-i="${i}"><span class="n">${String(i + 1).padStart(2, "0")}</span><span>${esc(pasos[i].titulo)}</span></button></li>`).join("")}</ol></div>`).join("");
+  $("rail").querySelectorAll("button").forEach(b => b.addEventListener("click", () => ir(+b.dataset.i)));
+}
+
+function pintarAlmacen(st, S) {
+  const A = st.almacen, P = S.almacen;
+  const previos = {
+    provincias: S.id === "valenciana" ? "codigo=1 · Alicante/Alacant" : S.id === "catalunya" ? "codigo=1 · Barcelona, codigo=2 · Madrid" : "codigo=1 · Las Palmas",
+    localidades: S.id === "valenciana" ? "3 localidades de Alicante (codigo 1-3)" : S.id === "catalunya" ? "4 localidades (codigo 1-4: Sant Cugat del Vallès, Barcelona…)" : "codigo=1 · Las Palmas de Gran Canaria",
+    entidades: `${P.ent - 1} entidades de los registros anteriores (cod_entidad 1-${P.ent - 1})`
+  };
+  const bloque = (t, nombre) => {
+    const filas = A[t];
+    const prev = t !== "cargas" && st.mostrarPrevios ? `<div class="nulo">${esc(previos[t])}</div>` : "";
+    const cuerpo = filas.length ? filas.map(f => `<div class="${f.chg ? "chg" : ""}">${f.ok ? "✓ ya existe: " : ""}${esc(f.t)}</div>`).join("") : (prev ? "" : '<div class="nulo">vacía</div>');
+    return `<div class="t"><b>${nombre}</b>${prev}${cuerpo}</div>`;
+  };
+  $("d-almacen").innerHTML = `<div class="tablas">${bloque("cargas", "cargas")}${bloque("provincias", "provincias")}${bloque("localidades", "localidades")}${bloque("entidades", "entidades")}</div>`;
+}
+
+function pintar() {
+  const S = FUENTES[fuente], P = pasos[actual];
+  const st = estado(pasos, actual);
+  const bucle = pasos.findIndex(p => p.nuevoRegistro);
+  st.mostrarPrevios = actual >= bucle;
+
+  $("n-fichero").textContent = P.fichero;
+  $("n-funcion").textContent = P.funcion;
+  $("n-que").textContent = P.que;
+  $("n-paso").textContent = `Paso ${actual + 1} de ${pasos.length} · ${P.fase}`;
+  $("n-barra").style.width = `${((actual + 1) / pasos.length) * 100}%`;
+  $("b-ant").disabled = actual === 0;
+  $("b-sig").disabled = actual === pasos.length - 1;
+
+  $("d-fase").textContent = `${P.fase} · ${S.formato}`;
+  $("d-titulo").textContent = P.titulo;
+  $("d-texto").innerHTML = P.texto;
+  $("d-codefile").textContent = P.codigo.f;
+  $("d-codefunc").textContent = P.codigo.fn;
+  const hl = new Set(P.codigo.hl || []);
+  $("d-code").innerHTML = P.codigo.src.split("\n").map((l, n) => {
+    const h = esc(l).replace(/(#.*)$/, '<span class="c">$1</span>');
+    return `<span class="l${hl.has(n + 1) ? " hl" : ""}">${h || " "}</span>`;
+  }).join("");
+
+  // Panel del dato
+  const V = P.vista;
+  $("d-dato-t").textContent = V.titulo || "El dato en este momento";
+  $("d-dato-s").textContent = V.sub || "";
+  if (V.tipo === "texto") {
+    $("d-dato").innerHTML = `<pre class="fuente">${esc(V.texto)}</pre>`;
+  } else if (V.tipo === "dict") {
+    $("d-dato").innerHTML = `<table class="kv">${Object.entries(V.dict).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${valor(v)}</td></tr>`).join("")}</table>`;
+  } else if (V.tipo === "entidad") {
+    const ks = ORDEN_ENT.filter(k => k in st.ent);
+    const extra = P.extra ? Object.entries(P.extra).map(([k, v]) => `<tr class="chg"><td>${esc(k)} <span class="nulo">(variable local)</span></td><td>${valor(v)}</td></tr>`).join("") : "";
+    $("d-dato").innerHTML = ks.length || extra
+      ? `<table class="kv">${ks.map(k => `<tr class="${st.cambiosEnt.includes(k) ? "chg" : ""}"><td>${esc(k)}</td><td>${valor(st.ent[k])}</td></tr>`).join("")}${extra}</table>`
+      : '<p class="vacio">Todavía no se ha calculado ningún campo.</p>';
+  } else {
+    const ks = ORDEN_ENT.filter(k => k in st.ent);
+    $("d-dato-t").textContent = ks.length ? "Entidad del registro" : "Aún no hay registros";
+    $("d-dato-s").textContent = ks.length ? `source_id = ${S.registro}` : "";
+    $("d-dato").innerHTML = ks.length
+      ? `<table class="kv">${ks.map(k => `<tr><td>${esc(k)}</td><td>${valor(st.ent[k])}</td></tr>`).join("")}</table>`
+      : '<p class="vacio">El fichero todavía no se ha leído.</p>';
+  }
+
+  // Informe
+  const I = st.informe;
+  const etiquetas = [["total", "total"], ["correctos", "correctos"], ["reparados", "reparados"], ["erroneos", "erróneos"], ["duplicados", "duplicados"]];
+  $("d-cnt").innerHTML = etiquetas.map(([k, e]) => `<div class="${st.cambiosInf.includes(k) ? "chg" : ""}"><b>${I[k]}</b><span>${e}</span></div>`).join("");
+  const acabado = actual >= pasos.length - 3;
+  $("d-cuadra").innerHTML = acabado
+    ? `${I.total} = ${I.correctos} + ${I.erroneos} + ${I.duplicados} → <strong>cuadra</strong>`
+    : "Al terminar: total = correctos + erróneos + duplicados";
+
+  // Incidencias
+  const errores = P.nuevoRegistro && P.inc;
+  const sigueRegistro = !pasos.slice(0, actual + 1).some(p => p.nuevoRegistro && p.inc);
+  $("d-inc-s").textContent = errores ? "registros erróneos" : (sigueRegistro && (actual >= bucle || st.inc.length) ? `source_id = ${S.registro}` : "");
+  const ini = st.inc.length - st.incNuevas;
+  $("d-inc").innerHTML = st.inc.length
+    ? `<ul class="inc">${st.inc.map((x, n) => `<li class="${n >= ini ? "nueva" : ""}"><span class="sev ${x[0]}">${x[0]}</span><span class="campo">${esc(x[3] ? x[3] + " · " : "")}${esc(x[1])}</span><span>${esc(x[2])}</span></li>`).join("")}</ul>`
+    : '<p class="vacio">Ninguna todavía.</p>';
+
+  pintarAlmacen(st, S);
+
+  $("rail").querySelectorAll("button").forEach(b => {
+    const i = +b.dataset.i;
+    b.removeAttribute("aria-current");
+    if (i === actual) b.setAttribute("aria-current", "step");
+    b.classList.toggle("hecho", i < actual);
+  });
+  const cur = $("rail").querySelector('[aria-current="step"]');
+  if (cur && getComputedStyle($("rail")).display !== "none") cur.scrollIntoView({ block: "nearest" });
+}
+
+function ir(i) { actual = Math.max(0, Math.min(pasos.length - 1, i)); pintar(); }
+
+function elegirFuente(f) {
+  fuente = f;
+  const S = FUENTES[f];
+  pasos = construir(S);
+  document.querySelectorAll(".fuentes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.f === f ? "true" : "false"));
+  $("ejemplo").innerHTML = `Ejemplo real: fichero <strong class="mono">${esc(S.ejemploFichero)}</strong> (${esc(S.descFichero)}). Seguimos el registro <strong class="mono">${esc(S.registro)}</strong>.`;
+  pintarRail();
+  try { localStorage.setItem("busquify-flujo-fuente", f); } catch (e) { /* sin almacenamiento */ }
+  ir(Math.min(actual, pasos.length - 1));
+}
+
+document.querySelectorAll(".fuentes button").forEach(b => b.addEventListener("click", () => elegirFuente(b.dataset.f)));
+$("b-ant").addEventListener("click", () => ir(actual - 1));
+$("b-sig").addEventListener("click", () => ir(actual + 1));
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input, textarea")) return;
+  if (e.key === "ArrowRight") { ir(actual + 1); e.preventDefault(); }
+  if (e.key === "ArrowLeft") { ir(actual - 1); e.preventDefault(); }
+});
+
+let inicial = "catalunya";
+try { const g = localStorage.getItem("busquify-flujo-fuente"); if (g && FUENTES[g]) inicial = g; } catch (e) { /* sin almacenamiento */ }
+elegirFuente(inicial);
+</script>

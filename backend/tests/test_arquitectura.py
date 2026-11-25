@@ -88,8 +88,8 @@ def test_conversor_usa_su_cache_sin_abrir_el_navegador(tmp_path, monkeypatch) ->
     from app.servicios.conversor import geocodificador as g
 
     cache = tmp_path / "geo.json"
-    cache.write_text(json.dumps({"inversa:39.000000,-0.500000": {"address": {"postcode": "46001"}}}), encoding="utf-8")
-    monkeypatch.setattr(g, "get_geocodificador", lambda: g.Geocodificador(cache, None, activo=False))
+    cache.write_text(json.dumps({"reverse|39.000000,-0.500000": {"lat": 39.0, "lon": -0.5, "direccion": "Calle Colón, 46001 València, Spain", "address": {"postcode": "46001", "city": "València"}}}), encoding="utf-8")
+    monkeypatch.setattr(g, "get_geocodificador", lambda: g.Geocodificador(cache, activo=False))
     monkeypatch.setattr(conversor, "get_geocodificador", g.get_geocodificador)
     cliente = TestClient(conversor.app)
     assert cliente.get("/codigo-postal", params={"latitud": 39.0, "longitud": -0.5}).json() == {"codigo_postal": "46001"}

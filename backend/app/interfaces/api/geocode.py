@@ -10,7 +10,7 @@ router = APIRouter(prefix="/geocode", tags=["Geocodificación"])
 
 
 def _lookup(query: str) -> dict[str, float] | None:
-    """Conversor de coordenadas (servicio HTTP, Selenium sobre coordenadas-gps.com con caché)."""
+    """Conversor de coordenadas (servicio HTTP, Selenium sobre gps-coordinates.net con caché)."""
     try:
         punto = ConversorHTTP().buscar(" ".join(query.split()))
     except Exception:  # noqa: BLE001 - conversor caído: sin coordenadas
@@ -42,7 +42,7 @@ def _entity_coordinates(entity: Entidad) -> dict[str, float] | None:
     return coordinates
 
 
-@router.get("", summary="Localiza una dirección (coordenadas-gps.com)")
+@router.get("", summary="Localiza una dirección (Selenium sobre gps-coordinates.net, con caché)")
 def geocode_address(query: str = Query(min_length=3, max_length=500)) -> dict[str, float] | None:
     return _lookup(query)
 

@@ -5,7 +5,7 @@ Base del proyecto de **Integración e Interoperabilidad (curso 2026-27)**. Imple
 ## Stack
 
 - **Backend**: Python 3.11+, FastAPI, SQLAlchemy 2, SQLite.
-- **ETL**: un extractor por fuente que carga su fichero (CSV/XML/JSON) y aplica su mapping semántico al esquema global Entidad/Localidad/Provincia; validación, reparación e informe de incidencias; conversión UTM → WGS84 y geocodificación con Selenium sobre coordenadas-gps.com.
+- **ETL**: un extractor por fuente que carga su fichero (CSV/XML/JSON) y aplica su mapping semántico al esquema global Entidad/Localidad/Provincia; validación, reparación e informe de incidencias; conversión UTM → WGS84 y geocodificación con un scraper Selenium sobre la web gps-coordinates.net.
 - **Frontend**: HTML/CSS/JS sin build, mapa con OpenLayers.
 - **Documentación**: Swagger/OpenAPI en `/docs` y documentos en `docs/`.
 
@@ -69,7 +69,9 @@ python -m app.cli reiniciar                                        # vacía el a
 python -m app.cli cargar valenciana ..\data\pruebas\cv_errores.csv  # informe detallado de un fichero
 ```
 
-Con `GEOCODIFICACION_ACTIVA=false` no se abre el navegador: se usa solo la caché de `data/cache/`. Para geocodificar hace falta Edge (por defecto), Chrome o Firefox (`GEOCODIFICACION_NAVEGADOR`).
+La geocodificación abre un navegador (Chrome por defecto) con Selenium, escribe la dirección en https://www.gps-coordinates.net/ y lee la latitud, la longitud y el CP que muestra la página. Requisitos: `pip install -r backend/requirements.txt` (incluye `selenium`) y tener Google Chrome instalado; Selenium Manager descarga solo el driver. Con `GEOCODIFICADOR_NAVEGADOR=edge` o `firefox` se usa otro navegador, y con `GEOCODIFICADOR_HEADLESS=false` se ve la ventana del navegador mientras trabaja.
+
+Con `GEOCODIFICACION_ACTIVA=false` no se abre el navegador: se usa solo la caché de `data/cache/`.
 
 ## Tests
 
@@ -110,4 +112,4 @@ Los esquemas inferidos de cada fuente están en `docs/esquemas/`, las hojas de m
 - El almacén se crea automáticamente al arrancar (`data/warehouse/busquify.db`).
 - La conversión UTM la hace el conversor de coordenadas (servicio HTTP) con `pyproj`.
 - Se versionan los tres datasets de referencia; los ficheros subidos por la API de carga se guardan en `data/raw/{fuente}/` pero no se versionan.
-- La caché de geocodificación (`data/cache/geocode.json`) sí se versiona: con ella, cargar los datasets no abre el navegador.
+- La caché de geocodificación (`data/cache/geocode_web.json`) sí se versiona: con ella, cargar los datasets no abre el navegador.

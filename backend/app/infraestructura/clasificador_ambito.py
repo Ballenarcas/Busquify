@@ -1,4 +1,4 @@
-"""Clasificación del ámbito de una entidad con IA (Gemini de Google por defecto, o Claude de Anthropic).
+"""Clasificación del ámbito de una entidad con IA (Gemini de Google).
 
 La fuente de Catalunya no trae el ámbito de cada entidad. En vez de asignar a todas el mismo,
 se le pide a un modelo de IA que elija, a partir del nombre, la naturaleza jurídica y la web,
@@ -9,7 +9,7 @@ el más apropiado de los 12 ámbitos del sistema (comun.AMBITOS).
 - Se clasifica por lotes (muchas entidades por petición) para hacer pocas llamadas.
 - Cada resultado se guarda en data/cache/ambitos.json: una segunda carga del mismo fichero
   no hace ninguna llamada y el resultado es siempre el mismo.
-- Si no hay clave (GEMINI_API_KEY o ANTHROPIC_API_KEY), la IA está desactivada o la API falla,
+- Si no hay clave (GEMINI_API_KEY), la IA está desactivada o la API falla,
   se usa el ámbito por defecto (AMBITO_POR_DEFECTO_CAT) y la carga continúa.
 """
 
@@ -201,15 +201,9 @@ class ClasificadorAmbito:
         return {c["id"]: c["ambito"] for c in json.loads(texto)["clasificaciones"]}
 
 
-def crear_cliente(proveedor: str, gemini_api_key: str | None, anthropic_api_key: str | None,
-                  modelo: str | None) -> ClienteIA | None:
-    """Cliente del proveedor elegido, o None si no hay clave."""
-    proveedor = proveedor.lower()
-    if proveedor == "gemini":
-        return ClienteGemini(gemini_api_key, modelo or "gemini-3.5-flash") if gemini_api_key else None
-    if proveedor == "claude":
-        return ClienteClaude(anthropic_api_key, modelo or "claude-opus-5-5") if anthropic_api_key else None
-    raise ValueError(f"CLASIFICACION_IA_PROVEEDOR desconocido: {proveedor} (usa 'gemini' o 'claude')")
+def crear_cliente(gemini_api_key: str | None, modelo: str | None) -> ClienteIA | None:
+    """Cliente de Gemini, o None si no hay clave."""
+    return ClienteGemini(gemini_api_key, modelo or "gemini-3.5-flash") if gemini_api_key else None
 
 
 @lru_cache
@@ -217,6 +211,5 @@ def get_clasificador() -> ClasificadorAmbito:
     s = get_settings()
     cliente = None
     if s.clasificacion_ia_activa:
-        cliente = crear_cliente(s.clasificacion_ia_proveedor, s.gemini_api_key, s.anthropic_api_key,
-                                s.clasificacion_ia_modelo)
+        cliente = crear_cliente(s.gemini_api_key, s.clasificacion_ia_modelo)
     return ClasificadorAmbito(s.ambitos_cache_path, cliente, s.ambito_por_defecto_cat)

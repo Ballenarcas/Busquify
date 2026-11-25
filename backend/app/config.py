@@ -29,22 +29,20 @@ class Settings(BaseSettings):
     }
     # Carpetas de las que un wrapper puede servir ficheros (además del dataset de data/raw).
     wrapper_roots: list[Path] = [DATA_DIR / "raw", DATA_DIR / "demo", DATA_DIR / "pruebas"]
-    # Geocodificación (paso 4). GEOCODIFICACION_ACTIVA=false la desactiva (tests, cargas sin red):
-    # entonces solo se usa lo que ya esté en la caché.
+    # Geocodificación con un scraper Selenium. GEOCODIFICACION_ACTIVA=false la desactiva (tests,
+    # cargas sin red): entonces solo se usa lo que ya esté en la caché.
     geocodificacion_activa: bool = True
-    # Selenium sobre coordenadas-gps.com; navegador: edge (por defecto), chrome o firefox.
-    geocodificacion_url: str = "https://www.coordenadas-gps.com/"
-    geocodificacion_navegador: str = "edge"
-    geocodificacion_pausa: float = 2.0  # segundos entre búsquedas
-    geocache_path: Path = DATA_DIR / "cache" / "geocode.json"
-    # Clasificación del ámbito de las entidades de Catalunya con IA: proveedor 'gemini' (por
-    # defecto, con GEMINI_API_KEY) o 'claude' (con ANTHROPIC_API_KEY). Sin clave o con
-    # CLASIFICACION_IA_ACTIVA=false se usa el ámbito por defecto (o el que ya esté en la caché).
-    clasificacion_ia_proveedor: str = "gemini"
+    # Scraper Selenium sobre gps-coordinates.net: navegador 'chrome' (por defecto), 'edge' o
+    # 'firefox'. GEOCODIFICADOR_HEADLESS=false abre la ventana del navegador (para verlo en la demo).
+    geocodificador_navegador: str = "chrome"
+    geocodificador_headless: bool = True
+    geocache_path: Path = DATA_DIR / "cache" / "geocode_web.json"
+    # Clasificación del ámbito de las entidades de Catalunya con IA (Gemini, con GEMINI_API_KEY).
+    # Sin clave o con CLASIFICACION_IA_ACTIVA=false se usa el ámbito por defecto (o el que ya
+    # esté en la caché).
     gemini_api_key: str | None = None
-    anthropic_api_key: str | None = None
     clasificacion_ia_activa: bool = True
-    clasificacion_ia_modelo: str | None = None  # None: gemini-3.5-flash / claude-opus-5-5
+    clasificacion_ia_modelo: str | None = None  # None: gemini-3.5-flash
     ambito_por_defecto_cat: str = "VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA"
     ambitos_cache_path: Path = DATA_DIR / "cache" / "ambitos.json"
     cors_origins: list[str] = ["*"]

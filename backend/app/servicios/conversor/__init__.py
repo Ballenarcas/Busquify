@@ -1,12 +1,12 @@
 """Conversor de coordenadas: servicio HTTP independiente (diagrama de arquitectura del enunciado).
 
 - GET /utm             UTM ETRS89 -> WGS84 (pyproj). Lo usa el extractor de la C. Valenciana.
-- GET /coordenadas     dirección -> coordenadas y CP (Selenium sobre coordenadas-gps.com, con la
+- GET /coordenadas     dirección -> coordenadas y CP (Selenium sobre gps-coordinates.net, con la
                        validación de geocodificador.py). Lo usan los wrappers de Canarias y Catalunya.
 - GET /codigo-postal   coordenadas -> CP (búsqueda inversa). Lo usa el extractor de la C. Valenciana.
 - GET /buscar          texto libre -> coordenadas. Lo usa la API de la web.
 
-Todas las respuestas pasan por la caché data/cache/geocode.json.
+Todas las respuestas pasan por la caché data/cache/geocode_web.json.
 """
 
 from fastapi import FastAPI, HTTPException, Query
@@ -57,7 +57,7 @@ def codigo_postal(latitud: float, longitud: float) -> dict[str, str]:
 @app.get("/buscar", summary="Texto libre -> coordenadas (sin validar provincia)")
 def buscar(q: str = Query(..., min_length=3, max_length=500)) -> dict[str, float]:
     geocodificador = get_geocodificador()
-    punto = geocodificador.coordenadas(" ".join(q.split()))
+    punto = geocodificador.buscar_texto(" ".join(q.split()))
     geocodificador.guardar()
     if punto is None:
         raise HTTPException(404, "No se ha encontrado la dirección")
