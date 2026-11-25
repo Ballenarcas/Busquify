@@ -6,8 +6,8 @@ window.BusquifyMap = (() => {
     style: new ol.style.Style({
       image: new ol.style.Circle({
         radius: 7,
-        fill: new ol.style.Fill({ color: "#38bdf8" }),
-        stroke: new ol.style.Stroke({ color: "#0f172a", width: 2 }),
+        fill: new ol.style.Fill({ color: "#5c6b54" }),
+        stroke: new ol.style.Stroke({ color: "#ffffff", width: 2 }),
       }),
     }),
   });
@@ -32,6 +32,10 @@ window.BusquifyMap = (() => {
     offset: [0, -8],
   });
   map.addOverlay(popup);
+  // Vista inicial: la Península, Baleares y Canarias (las tres fuentes) en pantalla.
+  map.getView().fit(ol.proj.transformExtent([-18.3, 27.4, 4.5, 43.9], "EPSG:4326", "EPSG:3857"), {
+    padding: [24, 24, 24, 24],
+  });
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -68,7 +72,52 @@ window.BusquifyMap = (() => {
     }
   }
 
+  // ------------------------------------------------------------ zona visible
+  // Sin búsqueda activa, el mapa muestra las entidades de la zona visible y se actualiza al moverlo.
+  let modoZona = true;
+  let temporizadorZona;
+
+  function bboxVisible() {
+    const [minLon, minLat, maxLon, maxLat] = ol.proj.transformExtent(
+      map.getView().calculateExtent(map.getSize()), "EPSG:3857", "EPSG:4326"
+    );
+    return [Math.max(minLon, -180), Math.max(minLat, -90), Math.min(maxLon, 180), Math.min(maxLat, 90)]
+      .map((n) => n.toFixed(5))
+      .join(",");
+  }
+
+  async function cargarZona() {
+    if (!modoZona) return;
+    const sequence = ++renderSequence;
+    try {
+      const datos = await apiRequest(`/search/geojson?bbox=${bboxVisible()}&limit=2000`);
+      if (sequence !== renderSequence || !modoZona) return;
+      vectorSource.clear();
+      vectorSource.addFeatures(datos.features.map((f) => new ol.Feature({
+        geometry: new ol.geom.Point(ol.proj.fromLonLat(f.geometry.coordinates)),
+        nombre: f.properties.nombre,
+        municipio: f.properties.localidad || "",
+        fuente: f.properties.fuente,
+      })));
+      window.dispatchEvent(new CustomEvent("busquify:zona", { detail: datos.features.length }));
+    } catch (error) {
+      console.warn("No se pudieron cargar las entidades de la zona visible.", error);
+    }
+  }
+
+  function explorarZona() {
+    modoZona = true;
+    popup.setPosition(undefined);
+    cargarZona();
+  }
+
+  map.on("moveend", () => {
+    clearTimeout(temporizadorZona);
+    temporizadorZona = setTimeout(cargarZona, 250);
+  });
+
   async function showEntities(items, onGeocodeProgress = () => {}) {
+    modoZona = false;
     const sequence = ++renderSequence;
     vectorSource.clear();
     const valid = items.filter(hasCoordinates);
@@ -153,11 +202,11 @@ window.BusquifyMap = (() => {
     }
     popupElement.innerHTML = `<strong>${escapeHtml(
       feature.get("nombre")
-    )}</strong><br><span>${escapeHtml(feature.get("municipio"))}</span><br><small>${escapeHtml(
-      feature.get("fuente")
+    )}</strong><span>${escapeHtml(feature.get("municipio"))}</span><small>${escapeHtml(
+      FUENTE_NOMBRE[feature.get("fuente")] || feature.get("fuente")
     )}</small>`;
     popup.setPosition(event.coordinate);
   });
 
-  return { showEntities, focusEntity };
+  return { showEntities, focusEntity, explorarZona };
 })();
