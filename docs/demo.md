@@ -6,7 +6,7 @@ Duración orientativa: 15 minutos y preguntas. **Cada persona explica su parte s
 
 1. Rellenar "Equipo de prácticas" en las tres hojas de `docs/mappings/`.
 2. Tener abiertos el terminal en `backend/`, VS Code con el proyecto, Swagger (`/docs`) y las hojas de mapping.
-3. Comprobar que la caché de geocodificación está subida (`data/cache/geocode.json`): sin ella cada
+3. Comprobar que la caché de geocodificación está subida (`data/cache/geocode_web.json`): sin ella cada
    búsqueda abre la web con Selenium y tarda unos segundos.
 4. Tener abierto un visor de SQLite (DB Browser for SQLite o una extensión de VS Code) con
    `docs/consultas_demo.sql`.
@@ -58,7 +58,7 @@ python -m app.cli cargar valenciana ..\data\demo\valenciana.csv
 ```
 
 Para enseñar Selenium en directo, quitar `GEOCODIFICACION_ACTIVA=false` y cargar un fichero cuyas
-direcciones no estén en la caché: se verá el navegador trabajar (unos segundos por entidad).
+direcciones no estén en la caché: con `GEOCODIFICADOR_HEADLESS=false` se verá el navegador trabajar (unos segundos por entidad).
 
 No usar `python -m app.cli reiniciar` (vuelve a cargar los datasets grandes de `data/raw/`).
 
@@ -223,7 +223,7 @@ La separación de palabras es heurística y falla con las preposiciones ("Solid�
 Vienen en UTM ETRS89 huso 30 (EPSG:25830). Con `pyproj` se pasan a WGS84 (EPSG:4326). Si faltan, se toman del WKT, y se valida que caen dentro de la Comunitat.
 
 **¿Y las de Canarias y Catalunya?**
-Con Selenium sobre coordenadas-gps.com (`backend/app/servicios/conversor/navegador.py`): primero la dirección y, si no se encuentra, el municipio (aviso de coordenada aproximada). Se descartan los resultados de otra provincia o de otro municipio. Las respuestas se guardan en `data/cache/geocode.json`, así que la recarga no abre el navegador ni necesita red.
+Con Selenium sobre gps-coordinates.net (`backend/app/servicios/conversor/geocodificador.py`): primero la dirección y, si no se encuentra, el municipio (aviso de coordenada aproximada). Se descartan los resultados de otra provincia o de otro municipio. Las respuestas se guardan en `data/cache/geocode_web.json`, así que la recarga no abre el navegador ni necesita red.
 
 **¿De dónde sale el CP de CV si el origen no lo tiene?**
 De la geocodificación inversa de sus coordenadas. Se descarta si el CP es de otra provincia.

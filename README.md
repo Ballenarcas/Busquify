@@ -16,7 +16,7 @@ backend/
   app/
     api/            Endpoints de salud, búsqueda, carga y geocodificación
     aplicacion/            Pipeline, loader, informe y extractores (uno por fuente + comun.py)
-    geo/            Conversión UTM -> WGS84 y geocodificador (Selenium sobre coordenadas-gps.com) con caché
+    geo/            Conversión UTM -> WGS84 y geocodificador (Selenium sobre gps-coordinates.net) con caché
     cli.py          Reiniciar el almacén y cargar ficheros desde la terminal
     config.py       Configuración por variables de entorno
     db.py           Motor y sesión de SQLAlchemy

@@ -53,7 +53,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** "El pipeline nunca aborta por un registro": descarta lo irrecuperable, repara lo posible y deja traza de todo.
 
 ### 9. ¿Dónde está la configuración?
-- **Respuesta:** En `config.py`, con pydantic-settings, que lee `.env`. Las variables son `DATABASE_URL`, `GEOCODIFICACION_ACTIVA`, `GEOCODIFICACION_NAVEGADOR`, `GEOCODIFICACION_PAUSA`, `GEOCACHE_PATH`, `COORDINATES_SERVICE_URL` y `RAW_DATA_DIR`.
+- **Respuesta:** En `config.py`, con pydantic-settings, que lee `.env`. Las variables son `DATABASE_URL`, `GEOCODIFICACION_ACTIVA`, `GEOCODIFICADOR_NAVEGADOR`, `GEOCODIFICADOR_HEADLESS`, `GEOCACHE_PATH`, `COORDINATES_SERVICE_URL` y `RAW_DATA_DIR`.
 - **Por qué:** Así se puede cambiar de base de datos, desactivar la red para los tests o apuntar a otro servidor sin tocar el código.
 - **Decisión:** Configuración por variables de entorno (estilo 12-factor), con valores por defecto que funcionan sin `.env`.
 
@@ -127,7 +127,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** Hay una lista de rellenos por fuente, que se pasa a `comun.email(relleno=...)`.
 
 ### 23. ¿De dónde sale el código postal en CV?
-- **Respuesta:** El CSV no tiene CP. Si hay coordenadas válidas, se obtiene por geocodificación inversa (búsqueda inversa de coordenadas-gps.com). Si no hay coordenadas, se geocodifica la dirección y se toma el CP del resultado. Un CP que no es de la provincia del registro se descarta.
+- **Respuesta:** El CSV no tiene CP. Si hay coordenadas válidas, se obtiene por geocodificación inversa (búsqueda inversa de gps-coordinates.net). Si no hay coordenadas, se geocodifica la dirección y se toma el CP del resultado. Un CP que no es de la provincia del registro se descarta.
 - **Por qué:** El CP es un campo de búsqueda del esquema global.
 - **Decisión:** El CP calculado se marca como aviso, porque no viene del origen, y se valida contra la provincia.
 
@@ -280,17 +280,17 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ## 7. Geocodificación (9)
 
 ### 52. ¿Qué servicio de geocodificación usáis?
-- **Respuesta:** La web coordenadas-gps.com manejada con **Selenium** (`backend/app/servicios/conversor/navegador.py`): dirección → coordenadas (`codeAddress()`) y coordenadas → dirección con CP (`myReverseGeocode()`). La validación de los resultados y la caché están en `backend/app/servicios/conversor/geocodificador.py`.
+- **Respuesta:** La web gps-coordinates.net manejada con **Selenium** (`ScraperGpsCoordinates`, en `backend/app/servicios/conversor/geocodificador.py`): escribe la dirección en el formulario y pulsa «Get GPS Coordinates»; para la inversa rellena latitud y longitud y pulsa «Get Address». La validación de los resultados y la caché están en la clase `Geocodificador`, en el mismo fichero.
 - **Por qué:** Es la técnica del material de apoyo de la asignatura; la web es gratuita y no necesita clave.
 - **Decisión:** Geocodificación web para CAN y CAT (decisión del grupo).
 
 ### 53. ¿Cómo funciona el Selenium y cómo evitáis saturar la web?
-- **Respuesta:** Se abre un único navegador sin ventana (Edge por defecto) y se reutiliza. Para cada búsqueda se escribe la dirección en `#address` y se llama a `codeAddress()` por JavaScript; se espera con `WebDriverWait` a que la página rellene `#latitude` y `#longitude`. Entre búsquedas hay una pausa de 2 s (con un lock y `time.monotonic`), y cada respuesta se guarda en la caché.
-- **Por qué:** Llamar a la función JS evita tener que aceptar el banner de cookies que tapa el formulario; la pausa evita saturar una web pública. Sin WebGL el mapa de la página no se crea y su código falla, así que se sustituye por objetos vacíos.
+- **Respuesta:** Se abre un único navegador (Chrome por defecto, sin ventana salvo `GEOCODIFICADOR_HEADLESS=false`) y se reutiliza. Para cada búsqueda se escribe la dirección en `#address`, se pulsa el botón y se espera hasta 15 s a que la página rellene `#latitude`, `#longitude` y la dirección. Entre búsquedas hay una pausa de 1 s (con un lock y `time.monotonic`), y cada respuesta se guarda en la caché.
+- **Por qué:** La pausa evita saturar una web pública. El aviso de cookies tapa el formulario, así que se quita con JavaScript sin aceptar nada; y la web crea un mapa al cargar que rellena el formulario con un ejemplo, por eso se espera a que el formulario se estabilice antes de buscar.
 - **Decisión:** Una caché persistente y un único punto de acceso (`get_geocodificador`, singleton con `lru_cache`).
 
 ### 54. ¿Cómo funciona la caché?
-- **Respuesta:** Es un JSON en `data/cache/geocode.json`. La clave es `buscar:<texto>` o `inversa:<lat>,<lon>`. Se guarda cada 10 consultas nuevas y al final de cada carga, aunque la carga falle, escribiendo primero en `.tmp` y renombrando después. También se cachean las respuestas vacías, pero no los errores de red.
+- **Respuesta:** Es un JSON en `data/cache/geocode_web.json`. La clave es `search|<texto>` o `reverse|<lat>,<lon>`. Se guarda cada 25 consultas nuevas y al final de cada carga, aunque la carga falle, escribiendo primero en `.tmp` y renombrando después. También se cachean las respuestas vacías, pero no los errores de red.
 - **Por qué:** Si no, la primera carga completa tarda muchísimo y cada recarga lo repetiría. La caché versionada hace que la demo no dependa de la red.
 - **Decisión:** Caché versionada en git y escritura atómica para no corromperla.
 
@@ -516,7 +516,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ### 96. ¿Por qué no usar Google Maps u otro geocodificador?
 - **Respuesta:** Google necesita una clave y facturación, y sus condiciones limitan almacenar los resultados. La API de Nominatim sería más rápida y estable que Selenium, pero se sigue la técnica del material de apoyo (automatizar una web con Selenium).
 - **Por qué:** Necesitamos guardar las coordenadas en el almacén.
-- **Decisión:** Selenium sobre coordenadas-gps.com, con el inconveniente de la lentitud y de depender del HTML de la web, que se compensan con la caché.
+- **Decisión:** Selenium sobre gps-coordinates.net, con el inconveniente de la lentitud y de depender del HTML de la web, que se compensan con la caché.
 
 ### 97. ¿Por qué no usar Pandas?
 - **Respuesta:** Se procesa registro a registro con la librería estándar (`csv`, `xml.etree`, `json`).

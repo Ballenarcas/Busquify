@@ -17,8 +17,7 @@ backend/app/aplicacion/extractores/      (2) cargar(): fichero -> list[dict]
                                  (3) extraer(): registro -> esquema global  [semántico]
         │   ├── comun.py             validaciones y reparaciones
         │   ├── backend/app/servicios/conversor/utm.py   UTM -> WGS84
-        │   ├── backend/app/servicios/conversor/geocodificador.py      dirección -> coordenadas / CP (caché y validación)
-        │   └── backend/app/servicios/conversor/navegador.py     Selenium sobre coordenadas-gps.com
+        │   └── backend/app/servicios/conversor/geocodificador.py      dirección -> coordenadas / CP (caché y validación)
         │
 backend/app/aplicacion/cargar.py      (4) orquesta y cuenta
 backend/app/infraestructura/persistencia/almacen.py        (5) inserta / actualiza (códigos autogenerados)
@@ -40,7 +39,7 @@ frontend/                        (8) búsqueda, mapa y carga
 | `data/raw/catalunya/Entitats_ONGD_pretty.xml` | Dataset de Catalunya (XML, 765 `<entitat>`). | Igual. |
 | `data/raw/valenciana/entidades_CV.csv` | Dataset de la Comunitat Valenciana (CSV, 1.697 filas). | Igual. Los ficheros subidos por la API de carga también se guardan aquí, con fecha delante, pero no se versionan. |
 | `data/ref/municipios.csv` | Relación de municipios del INE a 1-1-2026 (`CPRO;CMUN;NOMBRE`, 8.132 filas). | Tabla de referencia **externa** para restaurar nombres de municipios (Catalunya), dar el nombre oficial (Valencia, Canarias) y deducir la provincia de un municipio. |
-| `data/cache/geocode.json` | Caché de respuestas de coordenadas-gps.com (Selenium). | La consulta el geocodificador antes de pedir nada por red. Se versiona para que cargar no dependa de Internet. |
+| `data/cache/geocode_web.json` | Caché de respuestas de gps-coordinates.net (Selenium). | La consulta el geocodificador antes de pedir nada por red. Se versiona para que cargar no dependa de Internet. |
 | `data/demo/{canarias.json,catalunya.xml,valenciana.csv}` | Los tres datasets de la demo (12 registros cada uno). | Demo principal: vaciar la base, cargarlos y revisar los rechazados con `docs/consultas_demo.sql`. |
 | `data/pruebas/*_errores.*` | Un fichero por fuente con errores puestos a propósito. Cada fila es un tipo de error. | Para enseñar el informe en la demo: `python -m app.cli cargar …`. Resultados esperados en `docs/demo.md`. |
 | `data/warehouse/busquify.db` | El almacén SQLite. | Lo crea la app al arrancar. No se versiona. |
@@ -212,8 +211,7 @@ frontend/                        (8) búsqueda, mapa y carga
 | Archivo | Qué hace | Cómo |
 | --- | --- | --- |
 | `servicios/conversor/utm.py` | `utm_a_wgs84(x, y, huso)` → `(lat, lon)` o `None`. | Con `pyproj`: `Transformer.from_crs(25800 + huso, 4326, always_xy=True)` (ETRS89 UTM → WGS84). El transformador se cachea. El conversor lo expone en `GET /utm`. |
-| `servicios/conversor/geocodificador.py` | Geocodificación: caché y validación de resultados. | Ver los detalles a continuación. |
-| `servicios/conversor/navegador.py` | Selenium sobre coordenadas-gps.com. | Abre un navegador sin ventana (Edge, Chrome o Firefox), rellena `#address` y llama a `codeAddress()` (o `myReverseGeocode()` para la inversa) por JavaScript; lee `#latitude`, `#longitude` y la dirección normalizada, de la que `interpretar()` saca el CP y el municipio. |
+| `servicios/conversor/geocodificador.py` | Geocodificación con Selenium sobre gps-coordinates.net: scraper, caché y validación de resultados. | Ver los detalles a continuación. |
 
 Detalles de `servicios/conversor/geocodificador.py`:
 
@@ -221,24 +219,24 @@ Detalles de `servicios/conversor/geocodificador.py`:
   - 1.º `"calle, CP municipio, provincia, España"` → precisión "direccion" (solo si el resultado trae CP: sin CP la web ha devuelto el municipio);
   - 2.º `"municipio, provincia, España"` → precisión "municipio".
   - **Descarta** un resultado si su CP es de otra provincia, o si se buscó una calle y apareció en **otro municipio** (`_mismo_municipio`: "Fonollar 14, Barcelona" encontrado en Badalona es un falso positivo).
-- **`codigo_postal_inverso(lat, lon)`**: búsqueda inversa de la web (`myReverseGeocode`) → CP de la dirección devuelta.
-- **`_consultar(tipo, consulta)`**:
-  - la clave es `buscar:<texto>` o `inversa:<lat>,<lon>`;
+- **`codigo_postal_inverso(lat, lon)`**: búsqueda inversa de la web (rellena latitud y longitud y pulsa «Get Address») → CP de la dirección devuelta.
+- **`_consultar(tipo, texto)`**:
+  - la clave es `search|<texto>` o `reverse|<lat>,<lon>`;
   - si está en la caché, la devuelve sin red;
-  - si no, y la geocodificación está activa: pregunta a la web con Selenium (con una pausa de `GEOCODIFICACION_PAUSA` segundos entre búsquedas) y guarda solo lat, lon, CP y ciudad.
-  - Las respuestas vacías también se cachean. Los fallos del navegador o de la red no.
-- **`guardar()`**: escribe la caché cada 10 consultas nuevas y al final de cada carga (escritura atómica: fichero `.tmp` + `replace`).
+  - si no, y la geocodificación está activa: pregunta a la web con Selenium (`ScraperGpsCoordinates`, con una pausa de 1 s entre búsquedas) y guarda lat, lon, la dirección que devuelve la web y de ella el CP y la ciudad.
+  - Las respuestas «no encontrado» también se cachean. Los fallos del navegador o de la red no; y un lugar fuera de España se trata como fallo del scraper.
+- **`guardar()`**: escribe la caché cada 25 consultas nuevas y al final de cada carga (escritura atómica: fichero `.tmp` + `replace`).
 - **`get_geocodificador()`**: instancia única (`lru_cache`) configurada con `Settings`.
 
 ### Por qué así
 
 - **`pyproj` para la conversión UTM.** Es la librería de referencia (PROJ): es exacta, no necesita red y es determinista. Va dentro del conversor de coordenadas (servicio HTTP del diagrama), junto a la geocodificación con Selenium. *Para la conversión UTM no se usa Selenium: pyproj es exacto y no necesita red.*
-- **Selenium sobre coordenadas-gps.com para geocodificar.** Es la técnica del material de apoyo de la asignatura: automatizar una web de geocodificación como lo haría una persona. Es gratuita y no necesita clave. Se llama a las funciones JS de la página en vez de pulsar botones para no aceptar el banner de cookies, y se sustituye el mapa de la página (no se crea sin WebGL). *Alternativas descartadas: la API de Nominatim (más rápida y estable, pero no es la técnica pedida) y Google Geocoding (clave de pago y no permite guardar los resultados).*
+- **Selenium sobre gps-coordinates.net para geocodificar.** Es la técnica del material de apoyo de la asignatura: automatizar una web de geocodificación como lo haría una persona. Es gratuita y no necesita clave. El scraper (`ScraperGpsCoordinates`) quita con JavaScript el aviso de cookies que tapa el formulario, espera a que la web termine de crear su mapa (que rellena el formulario con un ejemplo) y descarta cualquier resultado fuera de España. Se usa Chrome por defecto (`GEOCODIFICADOR_NAVEGADOR`), sin ventana salvo con `GEOCODIFICADOR_HEADLESS=false`. *Alternativas descartadas: la API de Nominatim (más rápida y estable, pero no es la técnica pedida) y Google Geocoding (clave de pago y no permite guardar los resultados).*
 - **Geocodificar en la carga, no al consultar.** El enunciado pide que las entidades estén **en el almacén** con su longitud y latitud. Así la búsqueda por zona del mapa (`bbox`) funciona con SQL y consultar no depende de la red.
 - **Dos intentos (dirección → municipio).** Una coordenada aproximada **marcada con aviso** es más útil que ninguna: la entidad aparece en el mapa en su municipio y el informe dice que no es exacta.
 - **Descartar falsos positivos (otra provincia u otro municipio).** Un geocodificador devuelve «lo más parecido», aunque esté en otra ciudad. Preferimos una coordenada aproximada correcta a una exacta equivocada.
-- **Caché pequeña, escrita cada 10 consultas y de forma atómica.** Guardar solo lat, lon, CP y ciudad deja un fichero pequeño que se puede versionar. Guardar cada 10 no pierde el trabajo si la carga se interrumpe. La escritura atómica evita un fichero corrupto. Las respuestas vacías se cachean para no repetir consultas que ya fallaron. Los errores de red no se cachean, para reintentarlos.
-- **Pausa entre búsquedas (2 s por defecto) y un solo navegador reutilizado.** Para no saturar la web, y porque abrir un navegador por búsqueda multiplicaría el tiempo.
+- **Caché pequeña, escrita cada 25 consultas y de forma atómica.** Guardar solo lat, lon, CP y ciudad deja un fichero pequeño que se puede versionar. Guardar cada 25 no pierde el trabajo si la carga se interrumpe. La escritura atómica evita un fichero corrupto. Las respuestas vacías se cachean para no repetir consultas que ya fallaron. Los errores de red no se cachean, para reintentarlos.
+- **Pausa de 1 s entre búsquedas y un solo navegador reutilizado.** Para no saturar la web, y porque abrir un navegador por búsqueda multiplicaría el tiempo.
 - **Se puede desactivar (`GEOCODIFICACION_ACTIVA=false`).** Los tests y las cargas sin red deben ser deterministas y rápidos.
 
 ---
@@ -295,7 +293,7 @@ Detalles de `infraestructura/persistencia/almacen.py`:
 | --- | --- | --- |
 | `infraestructura/persistencia/modelos.py` | Tablas del esquema global (SQLAlchemy 2). | Ver los detalles a continuación. |
 | `infraestructura/persistencia/db.py` | Conexión y migración. | `engine` y `SessionLocal` a partir de `DATABASE_URL`. `migrate_schema()`: si detecta un almacén con el esquema antiguo (localidades sin provincia o entidades con columna `id`), lo rehace vacío. Si a `cargas` le falta `duplicados`, la añade. `get_session()` da una sesión por petición HTTP. |
-| `config.py` | Configuración. | `pydantic-settings`: lee variables de entorno o `.env` (`DATABASE_URL`, `RAW_DATA_DIR`, `GEOCODIFICACION_ACTIVA`, `GEOCODIFICACION_NAVEGADOR`, `GEOCODIFICACION_PAUSA`, `GEOCACHE_PATH`, `CONVERSOR_URL`, `WRAPPER_URLS`, `WRAPPER_ROOTS`…). |
+| `config.py` | Configuración. | `pydantic-settings`: lee variables de entorno o `.env` (`DATABASE_URL`, `RAW_DATA_DIR`, `GEOCODIFICACION_ACTIVA`, `GEOCODIFICADOR_NAVEGADOR`, `GEOCODIFICADOR_HEADLESS`, `GEOCACHE_PATH`, `CONVERSOR_URL`, `WRAPPER_URLS`, `WRAPPER_ROOTS`…). |
 | `interfaces/api/esquemas.py` | Contratos JSON de la API (Pydantic). | `EntidadOut`, `PaginatedEntidades`, `CargaOut`, `CargaResumen`, `IncidenciaOut`. `from_attributes=True` permite construirlos directamente desde los modelos. |
 
 Tablas de `infraestructura/persistencia/modelos.py`:
