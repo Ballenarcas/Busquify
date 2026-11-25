@@ -3,14 +3,14 @@
 import pytest
 from sqlalchemy import select
 
-from app.etl.pipeline import run_pipeline
-from app.models import Entidad
+from app.composicion import cargar
+from app.infraestructura.persistencia.modelos import Entidad
 from conftest import FIXTURES
 
 
 @pytest.fixture
 def carga(sesion):
-    informe = run_pipeline(sesion, "valenciana", FIXTURES / "valenciana.csv")
+    informe = cargar(sesion, "valenciana", FIXTURES / "valenciana.csv")
     entidades = {e.source_id: e for e in sesion.scalars(select(Entidad))}
     return informe, entidades
 

@@ -1,15 +1,15 @@
-"""Carga de ficheros en los extractores (`cargar`). Devuelven los campos y valores del origen, sin interpretarlos."""
+"""Lectura de ficheros en los wrappers (transformación sintáctica). Devuelven los campos y valores del origen, sin interpretarlos."""
 
 import json
 
 import pytest
 
-from app.etl.extractors import get_extractor
+from app.servicios.wrappers.lectores import leer_canarias, leer_catalunya, leer_valenciana
 from conftest import FIXTURES
 
 
 def test_carga_cv_convierte_csv_a_json() -> None:
-    registros = get_extractor("valenciana").cargar(FIXTURES / "valenciana.csv")
+    registros = leer_valenciana(FIXTURES / "valenciana.csv")
     assert len(registros) == 7
     primero = registros[0]
     # Mismos nombres de columna que el CSV (el BOM no se cuela en la primera).
@@ -21,13 +21,13 @@ def test_carga_cv_convierte_csv_a_json() -> None:
 
 
 def test_carga_cv_vacios_son_none() -> None:
-    registros = get_extractor("valenciana").cargar(FIXTURES / "valenciana.csv")
+    registros = leer_valenciana(FIXTURES / "valenciana.csv")
     sin_coordenadas = next(r for r in registros if r["id"] == "90003")
     assert sin_coordenadas["x_25830"] is None
 
 
 def test_carga_cat_convierte_xml_a_json() -> None:
-    registros = get_extractor("catalunya").cargar(FIXTURES / "catalunya.xml")
+    registros = leer_catalunya(FIXTURES / "catalunya.xml")
     assert len(registros) == 6
     assert set(registros[0]) == {
         "n_mero_registre", "nom_de_l_entitat", "naturalesa", "cif_entitat", "adre_a", "codi_postal",
@@ -40,7 +40,7 @@ def test_carga_cat_convierte_xml_a_json() -> None:
 
 
 def test_carga_can_devuelve_la_lista_tal_cual() -> None:
-    registros = get_extractor("canarias").cargar(FIXTURES / "canarias.json")
+    registros = leer_canarias(FIXTURES / "canarias.json")
     assert len(registros) == 8
     assert registros[0]["direccion_complemento"] == "_U"  # '_U' se interpreta en extraer, no al cargar
 
@@ -49,5 +49,5 @@ def test_carga_can_rechaza_json_que_no_es_lista(tmp_path) -> None:
     fichero = tmp_path / "malo.json"
     fichero.write_text(json.dumps({"no": "es una lista"}), encoding="utf-8")
     with pytest.raises(ValueError):
-        get_extractor("canarias").cargar(fichero)
+        leer_canarias(fichero)
 

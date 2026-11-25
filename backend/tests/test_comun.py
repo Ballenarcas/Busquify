@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.etl.extractors import comun
+from app.dominio import normalizacion as comun
 
 
 @pytest.fixture
