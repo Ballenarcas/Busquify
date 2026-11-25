@@ -29,3 +29,6 @@ data/raw/**
 *.swp
 .DS_Store
 Thumbs.db
+
+# Historial de reparto de la taste skill (diseño)
+.taste-skill/

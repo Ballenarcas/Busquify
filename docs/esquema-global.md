@@ -48,9 +48,9 @@ Resumen:
 | --- | --- | --- | --- |
 | `cod_entidad` | Autogenerado (clave de carga: `numero_registro`, duplicados fusionados) | Autogenerado (clave de carga: `n_mero_registre`) | Autogenerado (clave de carga: `id`) |
 | `nombre` | `denominacion` | `nom_de_l_entitat` (separación heurística de palabras) | `nombre` |
-| `ambito` | `area_id` y, en el área 08 "Varios", `subarea_id` | Constante `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` | `sector`, con excepciones por `tipo_centro` |
+| `ambito` | `area_id` y, en el área 08 "Varios", `subarea_id` | IA a partir del nombre, la naturaleza y la web (caché en `data/cache/ambitos.json`) | `sector`, con excepciones por `tipo_centro` |
 | `direccion` | Tipo de vía expandido + vía + número + complemento, sin repeticiones | `adre_a` (separación heurística) | `domici` |
-| `codigo_postal` | Geocodificación | `codi_postal` (validado y reparado) | Geocodificación inversa |
+| `codigo_postal` | Geocodificación | `codi_postal` (validado y reparado; si su provincia no es la del municipio INE, se corrige el prefijo) | Geocodificación inversa |
 | `longitud`, `latitud` | Geocodificación | Geocodificación | `x_25830`, `y_25830`: EPSG:25830 → WGS84 |
 | `descripcion` | `subarea_nombre` o `area_nombre` | `naturalesa` | `tipo_centro` + titular (`entidad`) |
 | `contacto` | `telefono_1`, `telefono_2` normalizados | Teléfonos separados y validados + email con el punto restaurado | `telefono` validado + `email` (sin `zero@gva.es`) |
@@ -58,6 +58,6 @@ Resumen:
 | Localidad | Código autogenerado / nombre oficial INE buscado por nombre | Código autogenerado / `municipi` restaurado con la tabla del INE | Código autogenerado / nombre oficial INE por `cod_ine_mun` |
 | Provincia | Código autogenerado / tabla INE por `direccion_provincia_id` (si es `_U`, prefijo del municipio) | Código autogenerado / tabla INE por el prefijo del CP | Código autogenerado / tabla INE por el prefijo de `cod_ine_mun` |
 
-Las definiciones ejecutables están en `backend/app/etl/extractors/` (un extractor por fuente más `comun.py` con las validaciones y reparaciones compartidas). Cada extractor carga además el fichero de su fuente (`cargar`). Los datos fuente incluidos se procesan en el primer arranque si el almacén está vacío; cargas posteriores usan upsert por `(fuente, source_id)`.
+Las definiciones ejecutables están en `backend/app/aplicacion/extractores/` (un extractor por fuente más `dominio/normalizacion.py` con las validaciones y reparaciones compartidas). Cada extractor carga además el fichero de su fuente (`cargar`). Los datos se cargan desde la página de carga, `POST /api/load` o la CLI; las recargas usan upsert por `(fuente, source_id)`.
 
 El estado de una carga será `fallida` cuando termine de procesar registros pero no consiga importar ninguno; así el historial no presenta como éxito una carga con cero entidades válidas.
