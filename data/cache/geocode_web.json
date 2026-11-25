@@ -200,5 +200,181 @@
 "postcode": "46007",
 "city": "Valencia"
 }
+},
+"search|calle real 132, tacoronte, santa cruz de tenerife, españa": [
+{
+"lat": 28.4615547,
+"lon": -16.4133777,
+"direccion": "Calle Real Orotava, El Pastel, 38359 El Sauzal, Spain",
+"address": {
+"postcode": "38359",
+"city": "El Sauzal"
 }
+}
+],
+"search|tacoronte, santa cruz de tenerife, españa": [
+{
+"lat": 28.478974,
+"lon": -16.397723,
+"direccion": "Tacoronte, Canary Islands, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|calle hero 19, santa cruz de tenerife, santa cruz de tenerife, españa": [
+{
+"lat": 28.4690201,
+"lon": -16.2725457,
+"direccion": "Calle Hero, 38008 Santa Cruz de Tenerife, Spain",
+"address": {
+"postcode": "38008",
+"city": "Santa Cruz de Tenerife"
+}
+}
+],
+"search|calle el drago 6, la laguna, santa cruz de tenerife, españa": [
+{
+"lat": 28.478262,
+"lon": -16.3089381,
+"direccion": "Calle el Drago, 38207 La Cuesta, Spain",
+"address": {
+"postcode": "38207",
+"city": "La Cuesta"
+}
+}
+],
+"search|la laguna, santa cruz de tenerife, españa": [
+{
+"lat": 28.4857715,
+"lon": -16.3159422,
+"direccion": "San Cristóbal de La Laguna, Canary Islands, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|calle behahore 4, breña alta, santa cruz de tenerife, españa": [
+{
+"lat": 28.65,
+"lon": -17.78333,
+"direccion": "Breña Alta, Canary Islands, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|breña alta, santa cruz de tenerife, españa": [
+{
+"lat": 28.6512992,
+"lon": -17.8007122,
+"direccion": "Breña Alta, Canary Islands, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|calle almorejo 2, arona, santa cruz de tenerife, españa": [
+{
+"lat": 28.0499481,
+"lon": -16.6769081,
+"direccion": "Calle Almorejo, 38627 Arona, Spain",
+"address": {
+"postcode": "38627",
+"city": "Arona"
+}
+}
+],
+"search|calle cristobal 114, la matanza de acentejo, santa cruz de tenerife, españa": [
+{
+"lat": 28.4399765,
+"lon": -16.4484266,
+"direccion": "Calle San Cristóbal, El Reventón, 38370 La Matanza de Acentejo, Spain",
+"address": {
+"postcode": "38370",
+"city": "La Matanza de Acentejo"
+}
+}
+],
+"search|calle juan rejon 141, las palmas de gran canaria, las palmas, españa": [
+{
+"lat": 28.150739,
+"lon": -15.4186034,
+"direccion": "Edificio Puerto Europa, Calle Juan Rejón, 141, 35008 Las Palmas, Spain",
+"address": {
+"postcode": "35008",
+"city": "Las Palmas"
+}
+}
+],
+"search|calle maya 20, la laguna, santa cruz de tenerife, españa": [
+{
+"lat": 28.4897045,
+"lon": -16.3223836,
+"direccion": "Calle Maya, 38202 La Cuesta, Spain",
+"address": {
+"postcode": "38202",
+"city": "La Cuesta"
+}
+}
+],
+"search|calle alcalde garcia ramos 6, santa cruz de tenerife, santa cruz de tenerife, españa": [
+{
+"lat": 28.4585425,
+"lon": -16.2689508,
+"direccion": "Calle Alcalde García Ramos, 38007 Santa Cruz de Tenerife, Spain",
+"address": {
+"postcode": "38007",
+"city": "Santa Cruz de Tenerife"
+}
+}
+],
+"search|carrer nicaragua 106 7, 08029 barcelona, barcelona, españa": [
+{
+"lat": 41.3888,
+"lon": 2.159,
+"direccion": "08029, Spain",
+"address": {
+"postcode": "08029",
+"city": null
+}
+}
+],
+"search|carrer llibertat 47, 08012 barcelona, barcelona, españa": [
+{
+"lat": 41.4006193,
+"lon": 2.1624426,
+"direccion": "Carrer de la Llibertat, 47, 08012 Barcelona, Spain",
+"address": {
+"postcode": "08012",
+"city": "Barcelona"
+}
+}
+],
+"search|calle san felipe edificio chavito 89, puerto de la cruz, santa cruz de tenerife, españa": [
+{
+"lat": 28.41397,
+"lon": -16.54867,
+"direccion": "Puerto de la Cruz, Canary Islands, Spain",
+"address": {
+"postcode": null,
+"city": null
+}
+}
+],
+"search|puerto de la cruz, santa cruz de tenerife, españa": [
+{
+"lat": 28.4159024,
+"lon": -16.5532956,
+"direccion": "38400 Puerto de la Cruz, Spain",
+"address": {
+"postcode": "38400",
+"city": "Puerto de la Cruz"
+}
+}
+]
 }
