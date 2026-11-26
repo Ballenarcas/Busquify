@@ -24,8 +24,8 @@ class Settings(BaseSettings):
     # Geocodificación (paso 4) con un scraper Selenium. GEOCODIFICACION_ACTIVA=false la desactiva (tests, cargas sin red):
     # entonces solo se usa lo que ya esté en la caché.
     geocodificacion_activa: bool = True
-    # Scraper Selenium sobre gps-coordinates.net: navegador 'chrome' (por defecto), 'edge' o
-    # 'firefox'. GEOCODIFICADOR_HEADLESS=false abre la ventana del navegador (para verlo en la demo).
+    # Scraper Selenium sobre el visor de CartoCiudad: navegador 'chrome' (por defecto) o 'edge'.
+    # GEOCODIFICADOR_HEADLESS=false abre la ventana del navegador (para verlo en la demo).
     geocodificador_navegador: str = "chrome"
     geocodificador_headless: bool = True
     geocache_path: Path = DATA_DIR / "cache" / "geocode_web.json"

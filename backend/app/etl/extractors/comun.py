@@ -108,12 +108,25 @@ def esta_aplastado(t: str) -> bool:
     return " " not in t and bool(re.search(r"[a-zß-öø-ÿ][A-ZÀ-ÖØ-Þ]", t))
 
 
-def separar_palabras(t: str, numeros: bool = False) -> str:
+# Palabras que acaban en 'de'/'del' de verdad: no se les separa la preposición.
+NO_PREPOSICION = {"alcalde", "verde", "conde", "valverde", "molde", "tarde", "humilde", "mendel",
+                  "candela", "adela"}
+PREPOSICIONES = {"de": "de", "del": "del", "dels": "dels", "dela": "de la", "deles": "de les"}
+
+
+def separar_palabras(t: str, numeros: bool = False, preposiciones: bool = False) -> str:
     """Reinserta espacios: minúscula→Mayúscula, tras ',' y ';' y, si numeros=True, entre letras y dígitos.
 
-    Heurística: 'AccióSolidàriaIgman' -> 'Acció Solidària Igman'. No separa preposiciones
-    en minúscula ('SolidàriadelVallès' -> 'Solidàriadel Vallès').
+    Heurística: 'AccióSolidàriaIgman' -> 'Acció Solidària Igman'. Por defecto no separa
+    preposiciones en minúscula ('SolidàriadelVallès' -> 'Solidàriadel Vallès'); con
+    preposiciones=True (direcciones) separa 'de', 'del' y 'dels' pegados a la palabra anterior
+    cuando les sigue una mayúscula ('TravesseradeGràcia' -> 'Travessera de Gràcia').
     """
+    if preposiciones:
+        t = separar_palabras(t, numeros)
+        return re.sub(r"\b(\w{3,}?)(deles|dela|dels|del|de) (?=[A-ZÀ-Ý])",
+                      lambda m: m.group(0) if m.group(1).lower() + m.group(2) in NO_PREPOSICION
+                      else f"{m.group(1)} {PREPOSICIONES[m.group(2)]} ", t)
     salida = []
     for i, c in enumerate(t):
         if i:
@@ -389,18 +402,33 @@ def numero(valor: Any) -> float | None:
 
 
 def calle_para_geocodificar(direccion: str | None) -> str | None:
-    """'Calle Lomo La Plana, 28, 2º B' -> 'Calle Lomo La Plana 28' (vía + número, sin piso ni puerta)."""
+    """Vía + número, sin piso ni puerta (lo que entiende la web de geocodificación).
+
+    'Calle Lomo La Plana, 28, 2º B' -> 'Calle Lomo La Plana 28'
+    'Travessera de Gràcia, 84baixos' -> 'Travessera de Gràcia 84'
+    'Carrer Centre 10àtic 1a' -> 'Carrer Centre 10'
+    """
     if not direccion:
         return None
     partes = [p.strip() for p in direccion.split(",") if p.strip()]
-    if len(partes) > 1 and re.match(r"\d", partes[1]):
+    if not partes:
+        return None
+    if len(partes) > 1 and re.match(r"\d", partes[1]) and not re.search(r"\d\w*$", partes[0]):
         return f"{partes[0]} {re.match(r'[\d\-]+', partes[1]).group(0)}"
-    return partes[0] if partes else None
+    # Número dentro de la misma parte: se corta lo que va detrás (piso, puerta, 'baixos'...).
+    m = re.match(r"(.*?[^\W\d_][^,]*?)\s+(\d+(?:-\d+)?)(?!\s+(?:de|del|d')\s)(?:\D.*)?$", partes[0])
+    if m and re.search(r"[^\W\d_]{3,}", m.group(1)):
+        return f"{m.group(1)} {m.group(2)}"
+    return partes[0]
 
 
 def geolocalizar(inc: "Incidencias", direccion: str | None, municipio: str | None, cp: str | None,
                  provincia_codigo: str | None) -> tuple[float | None, float | None, str | None]:
-    """Coordenadas de una entidad sin ellas en el origen (CAN, CAT). Devuelve (latitud, longitud, cp_obtenido)."""
+    """Coordenadas de una entidad sin ellas en el origen (CAN, CAT). Devuelve (latitud, longitud, cp_obtenido).
+
+    El CP obtenido es el del portal en CartoCiudad, y solo si se ha encontrado la dirección: el de
+    una búsqueda por municipio es el de su centro.
+    """
     from ...geo.geocoder import get_geocodificador
 
     resultado = get_geocodificador().buscar(
@@ -414,14 +442,32 @@ def geolocalizar(inc: "Incidencias", direccion: str | None, municipio: str | Non
         inc.aviso("coordenadas", resultado.nota)
     if resultado.precision == "municipio":
         inc.aviso("coordenadas", f"Dirección no encontrada: coordenadas aproximadas del municipio '{municipio}'")
-    # El CP de una búsqueda por municipio es el de su centro: solo se usa si se encontró la dirección.
-    cp_obtenido = resultado.codigo_postal if resultado.precision == "direccion" else None
-    return resultado.latitud, resultado.longitud, cp_obtenido
+        return resultado.latitud, resultado.longitud, None
+    return resultado.latitud, resultado.longitud, resultado.codigo_postal
+
+
+def comprobar_codigo_postal(inc: "Incidencias", cp_origen: str | None, cp_coordenadas: str | None) -> str | None:
+    """CP final de una entidad: el del origen se contrasta con el de CartoCiudad para la dirección.
+
+    El de CartoCiudad (callejero oficial del IGN) siempre manda: si no coincide, el del origen se
+    considera erróneo y se sustituye (reparado). Sin CP de CartoCiudad se mantiene el del origen.
+    """
+    if not cp_coordenadas:
+        return cp_origen
+    if not cp_origen:
+        inc.aviso("codigo_postal", f"CP '{cp_coordenadas}' obtenido de CartoCiudad para la dirección")
+        return cp_coordenadas
+    if cp_origen != cp_coordenadas:
+        inc.reparado("codigo_postal", f"CP '{cp_origen}' no coincide con el de la dirección en CartoCiudad: "
+                                      f"se corrige a '{cp_coordenadas}'")
+        return cp_coordenadas
+    return cp_origen
 
 
 def codigo_postal_por_coordenadas(inc: "Incidencias", latitud: float | None, longitud: float | None,
                                   provincia_codigo: str | None) -> str | None:
-    """CP por geocodificación inversa (CV). Se descarta si no es de la provincia del registro."""
+    """CP de una entidad que trae coordenadas pero no CP (CV): geocodificación inversa con
+    gps-coordinates.net. Se descarta si no es de la provincia del registro."""
     from ...geo.geocoder import get_geocodificador
 
     if latitud is None or longitud is None:

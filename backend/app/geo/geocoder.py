@@ -1,21 +1,20 @@
-"""Geocodificación con un scraper Selenium sobre la web gps-coordinates.net, con caché en disco.
+"""Geocodificación con un scraper Selenium sobre el visor de CartoCiudad (IGN/CNIG), con caché en disco.
 
-No se usa ninguna API de geocodificación: un navegador real (Chrome, Edge o Firefox, controlado
-con Selenium) abre https://www.gps-coordinates.net/, escribe la dirección en el formulario,
-pulsa "Get GPS Coordinates" y lee lo que la página muestra:
+No se usa ninguna API de geocodificación: un navegador real (Chrome o Edge, controlado con
+Selenium) abre https://www.cartociudad.es/visor/, escribe la dirección en el buscador, elige el
+candidato del municipio buscado y lee la respuesta que recibe la página (coordenadas, municipio y
+CP del portal).
 
-- ``#latitude`` y ``#longitude``: coordenadas.
-- ``#address``: la dirección que ha encontrado la web, p. ej. "Calle el Drago, 38207 La Cuesta, Spain".
-  De ahí se sacan el CP (5 dígitos) y la población que sigue al CP (que puede ser un barrio).
-
-Para el CP de unas coordenadas (geocodificación inversa, CV) se rellenan latitud y longitud y se
-pulsa "Get Address".
-
-- Cada consulta se guarda en data/cache/geocode_web.json: la segunda carga del mismo fichero no
-  abre el navegador, y la caché se versiona para que la demo sea instantánea.
+- Cada consulta se guarda en data/cache/geocode_web.json ('cartociudad|search|texto|municipio'):
+  la segunda carga del mismo fichero no abre el navegador, y la caché se versiona para que la
+  demo sea instantánea.
 - Se cachean también los "no encontrado", para no repetir búsquedas que ya fallaron. Los errores
   del navegador o de red (tiempo agotado, web caída) NO se cachean: se reintentan en otra carga.
 - El navegador solo se arranca si hace falta (primera consulta que no está en la caché).
+- El visor no tiene geocodificación inversa (CP de unas coordenadas, para la CV): para eso se usa
+  https://www.gps-coordinates.net/ (se rellenan latitud y longitud, se pulsa "Get Address" y se lee
+  el CP de la dirección que muestra). Clave en la caché: 'reverse|lat,lon'. Ese navegador solo se
+  abre si hace falta una inversa que no está en la caché.
 """
 
 import atexit
@@ -27,22 +26,27 @@ import threading
 import time
 import unicodedata
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from ..config import get_settings
 
 log = logging.getLogger(__name__)
 
-URL_WEB = "https://www.gps-coordinates.net/"
+URL_CARTOCIUDAD = "https://www.cartociudad.es/visor/"
+URL_GPS = "https://www.gps-coordinates.net/"  # solo para la geocodificación inversa
+# Tipos de candidato de CartoCiudad que son una calle (el resto: municipio, población, CP, topónimo...).
+TIPOS_CON_CALLE = {"portal", "callejero", "carretera"}
 INTERVALO = 1.0  # segundos mínimos entre búsquedas, para no saturar la web
 ESPERA_MAX = 15.0  # segundos máximos esperando a que la web muestre el resultado
 # Una calle encontrada con otro nombre de "ciudad" se acepta si está a menos de esto del centro del
 # municipio: la web etiqueta muchas calles con el barrio o la entidad de población
 # ('La Cuesta' en vez de 'San Cristóbal de La Laguna'), no con el municipio.
 DISTANCIA_MAX_KM = 3.0
-# Cuando la web no encuentra nada devuelve el país entero (centro de España): no es un resultado.
+# Cuando gps-coordinates.net no encuentra nada devuelve el país entero: no es un resultado.
 PAISES = {"spain", "espana"}
 
 
@@ -59,8 +63,187 @@ class ErrorScraper(Exception):
     """La web no ha respondido como se esperaba (no se cachea: se reintentará)."""
 
 
+def _crear_driver(navegador: str, headless: bool, registro_red: bool = False):
+    """Navegador controlado con Selenium. registro_red: guarda el tráfico de red (performance log,
+    solo Chrome/Edge) para leer las respuestas internas de la página."""
+    # Import aquí: sin Selenium instalado se puede cargar todo lo que ya esté en la caché.
+    from selenium import webdriver
+
+    opciones = webdriver.EdgeOptions() if navegador == "edge" else webdriver.ChromeOptions()
+    if headless:
+        opciones.add_argument("--headless=new")
+    opciones.add_argument("--window-size=1280,900")
+    opciones.add_argument("--lang=es-ES")
+    opciones.add_argument("--disable-notifications")
+    if registro_red:
+        opciones.set_capability("ms:loggingPrefs" if navegador == "edge" else "goog:loggingPrefs",
+                                {"performance": "ALL"})
+    # 'eager': no espera a que carguen todos los anuncios de la página, solo el HTML.
+    opciones.page_load_strategy = "eager"
+    # Selenium Manager (incluido en Selenium 4.6+) descarga solo el driver del navegador.
+    if navegador == "edge":
+        driver = webdriver.Edge(options=opciones)
+    else:
+        driver = webdriver.Chrome(options=opciones)
+    driver.set_page_load_timeout(30)
+    return driver
+
+
+class ScraperCartoCiudad:
+    """Controla un navegador con Selenium sobre el visor de CartoCiudad (IGN/CNIG).
+
+    Escribe la dirección en el buscador del visor, espera los candidatos del autocompletado, pulsa
+    el primero del municipio buscado y lee la respuesta que recibe la página al seleccionarlo
+    (findJsonp: coordenadas, municipio y CP del portal) del registro de red del navegador. No se
+    llama a ninguna API: las peticiones las hace la propia página.
+
+    No hay inversa: el visor no da la dirección ni el CP de unas coordenadas (su localizador de
+    coordenadas solo centra el mapa).
+    """
+
+    ENTRADA = "m-ignsearchlocator-search-input"
+    LIMPIAR = "m-ignsearchlocator-clean-button"
+
+    def __init__(self, navegador: str = "chrome", headless: bool = True) -> None:
+        # Hace falta el registro de red (solo Chrome y Edge): Chrome salvo que se elija Edge.
+        self.navegador = "edge" if navegador.lower() == "edge" else "chrome"
+        self.headless = headless
+        self._driver = None
+        self._red: dict[str, str] = {}  # peticiones del visor recibidas y aún no leídas: id -> url
+
+    def _abrir(self):
+        if self._driver is None:
+            self._driver = _crear_driver(self.navegador, self.headless, registro_red=True)
+            self._cargar_pagina()
+        return self._driver
+
+    def _cargar_pagina(self) -> None:
+        from selenium.webdriver.common.by import By
+        from selenium.webdriver.support import expected_conditions as EC
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        self._driver.get(URL_CARTOCIUDAD)
+        WebDriverWait(self._driver, 30).until(EC.element_to_be_clickable((By.ID, self.ENTRADA)))
+        WebDriverWait(self._driver, 30).until(EC.presence_of_element_located((By.ID, self.LIMPIAR)))
+        self._red.clear()
+
+    def cerrar(self) -> None:
+        if self._driver is not None:
+            try:
+                self._driver.quit()
+            except Exception:  # noqa: BLE001 - al cerrar da igual el motivo
+                pass
+            self._driver = None
+
+    def buscar(self, texto: str, municipio: str | None = None) -> dict[str, Any] | None:
+        """Lugar del primer candidato del municipio buscado (o el primero, sin municipio). None si
+        el visor no encuentra nada o ningún candidato es de ese municipio."""
+        from selenium.common.exceptions import ElementClickInterceptedException
+        from selenium.webdriver.common.by import By
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        texto = re.sub(r"(,\s*España)+$", "", texto.strip())  # con el país el visor no encuentra nada
+        d = self._abrir()
+        try:
+            d.execute_script("document.getElementById(arguments[0]).click();", self.LIMPIAR)
+            d.get_log("performance")  # se descartan las peticiones de búsquedas anteriores
+            self._red.clear()
+            d.find_element(By.ID, self.ENTRADA).send_keys(texto)
+            # El autocompletado pide candidatos mientras se escribe: vale la respuesta del texto completo.
+            candidatos = self._esperar_respuesta(
+                "candidatesJsonp", lambda url, _: _clave(_parametro(url, "q")) == _clave(texto))
+            elegido = _elegir_candidato(candidatos, municipio)
+            if not elegido:
+                return None
+            item = WebDriverWait(d, ESPERA_MAX).until(
+                lambda d: next((e for e in d.find_elements(By.ID, elegido["id"]) if e.is_displayed()), None))
+            try:
+                item.click()
+            except ElementClickInterceptedException:
+                d.execute_script("arguments[0].click();", item)
+            datos = self._esperar_respuesta(
+                "findJsonp", lambda _, j: isinstance(j, dict) and j.get("id") == elegido["id"])
+        except ErrorScraper:
+            self._recuperar()
+            raise
+        except Exception as e:  # noqa: BLE001 - cualquier fallo de Selenium: se reintentará
+            self._recuperar()
+            raise ErrorScraper(str(e)) from e
+        return _lugar_cartociudad({**elegido, **datos})
+
+    def _esperar_respuesta(self, servicio: str, aceptar) -> Any:
+        """JSON de la primera petición interna 'servicio' de la página que cumple 'aceptar(url, json)'."""
+        limite = time.monotonic() + ESPERA_MAX
+        while time.monotonic() < limite:
+            for entrada in self._driver.get_log("performance"):
+                m = json.loads(entrada["message"])["message"]
+                p = m.get("params") or {}
+                if m.get("method") == "Network.responseReceived" and f"/{servicio}?" in p["response"]["url"]:
+                    self._red[p["requestId"]] = p["response"]["url"]
+                elif m.get("method") == "Network.loadingFinished" and p.get("requestId") in self._red:
+                    url = self._red.pop(p["requestId"])
+                    cuerpo = self._driver.execute_cdp_cmd("Network.getResponseBody", {"requestId": p["requestId"]})
+                    datos = _jsonp(cuerpo.get("body"))
+                    if aceptar(url, datos):
+                        return datos
+            time.sleep(0.2)
+        raise ErrorScraper(f"El visor de CartoCiudad no ha respondido en {ESPERA_MAX:.0f} s")
+
+    def _recuperar(self) -> None:
+        """Tras un error se recarga el visor (o se reabre el navegador) para la siguiente búsqueda."""
+        try:
+            self._cargar_pagina()
+        except Exception:  # noqa: BLE001
+            self.cerrar()
+
+
+def _jsonp(cuerpo: str | None) -> Any:
+    """'callback({...})' -> {...}. None si no es JSON."""
+    cuerpo = cuerpo or ""
+    try:
+        return json.loads(cuerpo[cuerpo.find("(") + 1:cuerpo.rfind(")")] if "(" in cuerpo else cuerpo)
+    except ValueError:
+        return None
+
+
+def _parametro(url: str, nombre: str) -> str:
+    return (parse_qs(urlsplit(url).query).get(nombre) or [""])[0]
+
+
+def _elegir_candidato(candidatos: Any, municipio: str | None) -> dict[str, Any] | None:
+    """Primer candidato del municipio buscado; sin municipio, el primero."""
+    if not isinstance(candidatos, list):
+        return None
+    if not municipio:
+        return candidatos[0] if candidatos else None
+    return next((c for c in candidatos if c.get("muni") and _mismo_municipio(municipio, c["muni"])), None)
+
+
+def _lugar_cartociudad(datos: dict[str, Any]) -> dict[str, Any] | None:
+    """Respuesta del visor -> lugar en el formato que validan el Geocodificador y la caché:
+    'CALLE CENTRE 10, 08901 L'Hospitalet de Llobregat, Spain' (sin calle: '08901 L'Hospitalet..., Spain')."""
+    try:
+        latitud, longitud = float(datos["lat"]), float(datos["lng"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    cp = str(datos.get("postalCode") or "").strip()
+    cp = cp if re.fullmatch(r"\d{5}", cp) else None
+    municipio = (datos.get("muni") or "").replace('"', "'").strip() or None  # el visor da 'L"Hospitalet'
+    calle = None
+    if datos.get("type") in TIPOS_CON_CALLE and datos.get("address"):
+        numero = datos.get("portalNumber") if not datos.get("noNumber") else None
+        calle = " ".join(str(p) for p in (datos.get("tip_via"), datos["address"], numero or None,
+                                          datos.get("extension")) if p)
+    partes = [p for p in (calle, " ".join(p for p in (cp, municipio) if p)) if p]
+    if not partes:
+        return None
+    return {"lat": latitud, "lon": longitud, "direccion": ", ".join([*partes, "Spain"]),
+            "address": {"postcode": cp, "city": municipio}}
+
+
 class ScraperGpsCoordinates:
-    """Controla un navegador con Selenium sobre gps-coordinates.net."""
+    """Controla un navegador con Selenium sobre gps-coordinates.net, solo para la geocodificación
+    inversa (CP de unas coordenadas, CV), que el visor de CartoCiudad no tiene."""
 
     def __init__(self, navegador: str = "chrome", headless: bool = True) -> None:
         self.navegador = navegador.lower()
@@ -71,40 +254,16 @@ class ScraperGpsCoordinates:
     def _abrir(self):
         if self._driver is not None:
             return self._driver
-        # Import aquí: sin Selenium instalado se puede cargar todo lo que ya esté en la caché.
-        from selenium import webdriver
-
-        if self.navegador == "firefox":
-            opciones = webdriver.FirefoxOptions()
-            if self.headless:
-                opciones.add_argument("-headless")
-        else:
-            opciones = webdriver.EdgeOptions() if self.navegador == "edge" else webdriver.ChromeOptions()
-            if self.headless:
-                opciones.add_argument("--headless=new")
-            opciones.add_argument("--window-size=1280,900")
-            opciones.add_argument("--lang=es-ES")
-            opciones.add_argument("--disable-notifications")
-        # 'eager': no espera a que carguen todos los anuncios de la página, solo el HTML.
-        opciones.page_load_strategy = "eager"
-        # Selenium Manager (incluido en Selenium 4.6+) descarga solo el driver del navegador.
-        if self.navegador == "firefox":
-            driver = webdriver.Firefox(options=opciones)
-        elif self.navegador == "edge":
-            driver = webdriver.Edge(options=opciones)
-        else:
-            driver = webdriver.Chrome(options=opciones)
-        driver.set_page_load_timeout(30)
-        self._driver = driver
+        self._driver = _crear_driver(self.navegador, self.headless)
         self._cargar_pagina()
-        return driver
+        return self._driver
 
     def _cargar_pagina(self) -> None:
         from selenium.webdriver.common.by import By
         from selenium.webdriver.support import expected_conditions as EC
         from selenium.webdriver.support.ui import WebDriverWait
 
-        self._driver.get(URL_WEB)
+        self._driver.get(URL_GPS)
         WebDriverWait(self._driver, 30).until(EC.presence_of_element_located((By.ID, "address")))
         # La página tarda un poco en tener lista su función de búsqueda (y el mapa).
         WebDriverWait(self._driver, 30).until(
@@ -147,39 +306,6 @@ class ScraperGpsCoordinates:
             self._driver = None
 
     # ----------------------------------------------------------- acciones
-    def buscar(self, texto: str) -> dict[str, Any] | None:
-        """Coordenadas y dirección de un texto. None si la web no lo encuentra."""
-        from selenium.webdriver.common.by import By
-
-        d = self._abrir()
-        try:
-            self._quitar_banner()
-            campo = d.find_element(By.ID, "address")
-            # Se vacían los campos de resultado para saber cuándo llega el nuevo.
-            d.execute_script("document.getElementById('latitude').value='';"
-                             "document.getElementById('longitude').value='';"
-                             "try { fromPlace = 0; } catch (e) {}")
-            campo.clear()
-            campo.send_keys(texto)
-            self._pulsar(By.XPATH, "//button[contains(., 'Get GPS Coordinates')]")
-            if not self._esperar(lambda: d.find_element(By.ID, "latitude").get_attribute("value")
-                                 and d.find_element(By.ID, "address").get_attribute("value") != texto):
-                return None  # la web ha mostrado un aviso de "no encontrado"
-            lat = d.find_element(By.ID, "latitude").get_attribute("value")
-            lon = d.find_element(By.ID, "longitude").get_attribute("value")
-            direccion = d.find_element(By.ID, "address").get_attribute("value")
-            if not _en_espana(direccion):
-                # Todas las búsquedas son de España: otra cosa (p. ej. el "New York" de ejemplo
-                # de la página) es un fallo del scraper, no un "no encontrado". No se cachea.
-                raise ErrorScraper(f"La web ha devuelto un lugar fuera de España: '{direccion}'")
-        except ErrorScraper:
-            self._recuperar()
-            raise
-        except Exception as e:  # noqa: BLE001 - cualquier fallo de Selenium: se reintentará
-            self._recuperar()
-            raise ErrorScraper(str(e)) from e
-        return _interpretar(lat, lon, direccion)
-
     def inversa(self, latitud: float, longitud: float) -> dict[str, Any] | None:
         """Dirección (con su CP) de unas coordenadas."""
         from selenium.webdriver.common.by import By
@@ -256,12 +382,6 @@ def _en_espana(direccion: str | None) -> bool:
     return bool(partes) and _clave(partes[-1]) in PAISES
 
 
-def _fuera_de_espana(valor: Any) -> bool:
-    """True si un valor de la caché es un lugar (o lista de lugares) que no está en España."""
-    lugares = valor if isinstance(valor, list) else [valor]
-    return any(isinstance(l, dict) and not _en_espana(l.get("direccion")) for l in lugares)
-
-
 def _interpretar(lat: str | None, lon: str | None, direccion: str | None) -> dict[str, Any] | None:
     """Convierte lo leído en la página al formato que usa el geocodificador (y que se cachea)."""
     try:
@@ -285,16 +405,19 @@ class Geocodificador:
                  headless: bool = True) -> None:
         self.cache_path = cache_path
         self.activo = activo
-        self.scraper = ScraperGpsCoordinates(navegador, headless)
+        # Los navegadores no se abren hasta la primera consulta que no está en la caché.
+        self.scraper = ScraperCartoCiudad(navegador, headless)
+        self.inverso = ScraperGpsCoordinates(navegador, headless)
         self._lock = threading.Lock()
         self._ultima = 0.0
         self._cache: dict[str, Any] = {}
         self._pendientes = 0
         if cache_path.is_file():
             self._cache = json.loads(cache_path.read_text(encoding="utf-8"))
-            # Resultados fuera de España guardados por versiones anteriores (el "New York" de
-            # ejemplo de la página): se olvidan para volver a consultarlos.
-            malos = [k for k, v in self._cache.items() if _fuera_de_espana(v)]
+            # Se olvidan las búsquedas antiguas de gps-coordinates.net ('search|...', ya solo se usa
+            # para la inversa) y las inversas fuera de España (el "New York" de ejemplo de la página).
+            malos = [k for k, v in self._cache.items() if not k.startswith("cartociudad|")
+                     and not (k.startswith("reverse|") and (v is None or _en_espana(v.get("direccion"))))]
             for k in malos:
                 del self._cache[k]
             self._pendientes = len(malos)
@@ -302,24 +425,21 @@ class Geocodificador:
     # ------------------------------------------------------------------ API
     def buscar(self, calle: str | None, municipio: str | None, cp: str | None,
                provincia: str | None, provincia_codigo: str | None) -> Resultado | None:
-        """Busca primero la dirección completa y, si falla, el municipio (resultado aproximado).
+        """Coordenadas de una dirección usando todos los datos que hay (calle, número, CP,
+        municipio y provincia). Se prueban varias búsquedas, de la más precisa a la menos, y
+        cada resultado se valida antes de aceptarlo:
 
-        Se descarta cualquier resultado cuyo CP no sea de la provincia esperada: evita colocar
-        una calle homónima de otra provincia.
+        - Siempre: si trae CP, debe ser de la provincia esperada.
+        - Dirección: no ser solo un CP o un municipio entero, el nombre de la calle debe
+          coincidir con el buscado y el municipio debe ser el del registro (o estar a <= 3 km de
+          su centro: barrios con otro nombre). El CP es lo que menos pesa: si la web da otro, se acepta.
+        - Municipio (aproximado): debe ser ese municipio (o ese CP), no un sitio con su nombre.
+
+        Si no encuentra la dirección, vale la primera aproximación al municipio.
         """
-        intentos = []
-        if calle and (municipio or cp):
-            localidad = " ".join(p for p in (cp, municipio) if p)
-            intentos.append(("direccion", ", ".join(p for p in (calle, localidad, provincia, "España") if p)))
-        if municipio:
-            # El municipio con su provincia (desambigua municipios homónimos).
-            intentos.append(("municipio", ", ".join(p for p in (municipio, provincia, "España") if p)))
-        elif cp:
-            intentos.append(("municipio", f"{cp}, España"))
-
         candidata = None  # calle encontrada con otra "ciudad": se decide al conocer el centro del municipio
-        for precision, texto in intentos:
-            datos = self._consultar("search", texto)
+        for precision, texto in _intentos(calle, municipio, cp, provincia):
+            datos = self._consultar(texto, municipio)
             if not datos:
                 continue
             lugar = datos[0]
@@ -327,48 +447,65 @@ class Geocodificador:
             cp_lugar = cp_lugar if cp_lugar and len(cp_lugar) == 5 and cp_lugar.isdigit() else None
             if provincia_codigo and cp_lugar and cp_lugar[:2] != provincia_codigo:
                 continue
-            if precision == "direccion" and not cp_lugar:
-                # Las calles que encuentra la web vienen con CP; sin él suele ser una zona entera.
-                continue
-            if precision == "direccion" and municipio and _es_solo_municipio(lugar, municipio):
-                # La web no conoce la calle y devuelve el municipio: no es una dirección exacta.
-                continue
-            # Una calle encontrada en OTRO municipio es un falso positivo (calle homónima).
-            ciudad = (lugar.get("address") or {}).get("city")
-            if precision == "direccion" and municipio and ciudad and not _mismo_municipio(municipio, ciudad):
-                candidata = (lugar, cp_lugar, ciudad)
-                continue
-            if precision == "municipio" and candidata:
+            if precision == "direccion":
+                if not cp_lugar or _es_solo_cp(lugar):
+                    # Sin CP o solo el CP ("08031, Spain"): la web no ha encontrado la calle.
+                    continue
+                if municipio and _es_solo_municipio(lugar, municipio):
+                    continue  # la web no conoce la calle y devuelve el municipio
+                if not _misma_calle(calle, lugar):
+                    continue  # ha encontrado otra calle
+                ciudad = (lugar.get("address") or {}).get("city")
+                if municipio and ciudad and not _mismo_municipio(municipio, ciudad) and cp_lugar != cp:
+                    # Otra "ciudad" y otro CP: calle homónima o calle de un barrio del municipio.
+                    # Si esa "ciudad" es otro municipio (tabla INE), es otra calle: se descarta.
+                    if not _otro_municipio(municipio, ciudad):
+                        candidata = candidata or (lugar, cp_lugar, ciudad)
+                    continue
+                return Resultado(float(lugar["lat"]), float(lugar["lon"]), cp_lugar, "direccion")
+            if not _es_localidad(lugar, municipio, cp):
+                continue  # p. ej. 'Barcelona (Bungalows), ... Torroella de Montgrí'
+            if candidata:
                 c_lugar, c_cp, c_ciudad = candidata
                 km = _distancia_km(float(c_lugar["lat"]), float(c_lugar["lon"]), float(lugar["lat"]), float(lugar["lon"]))
                 if km <= DISTANCIA_MAX_KM:
                     return Resultado(float(c_lugar["lat"]), float(c_lugar["lon"]), c_cp, "direccion",
                                      nota=f"Calle encontrada en '{c_ciudad}', a {km:.1f} km del centro de "
                                           f"'{municipio}': se acepta como dirección del municipio")
-            return Resultado(float(lugar["lat"]), float(lugar["lon"]), cp_lugar, precision)
+                candidata = None
+            return Resultado(float(lugar["lat"]), float(lugar["lon"]), cp_lugar, "municipio")
         return None
 
     def buscar_texto(self, texto: str) -> tuple[float, float] | None:
         """Coordenadas de un texto libre (lo usa el endpoint /api/geocode)."""
-        datos = self._consultar("search", texto)
-        if not datos:
-            return None
-        return float(datos[0]["lat"]), float(datos[0]["lon"])
+        datos = self._consultar(texto)
+        return (float(datos[0]["lat"]), float(datos[0]["lon"])) if datos else None
 
     def codigo_postal_inverso(self, latitud: float, longitud: float) -> str | None:
-        """CP del punto (geocodificación inversa)."""
-        datos = self._consultar("reverse", f"{latitud:.6f},{longitud:.6f}")
-        cp = ((datos or {}).get("address") or {}).get("postcode") if isinstance(datos, dict) else None
+        """CP de unas coordenadas (geocodificación inversa con gps-coordinates.net)."""
+        clave = f"reverse|{latitud:.6f},{longitud:.6f}"
+        lugar = self._pedir(clave, f"{latitud:.6f},{longitud:.6f}",
+                            lambda: self.inverso.inversa(latitud, longitud))
+        cp = ((lugar or {}).get("address") or {}).get("postcode") if isinstance(lugar, dict) else None
         return cp if cp and len(cp) == 5 and cp.isdigit() else None
 
     # ------------------------------------------------------------ interno
-    def _consultar(self, tipo: str, texto: str) -> Any:
-        """Resultado de la web para una búsqueda ('search') o inversa ('reverse'), con caché.
-
-        Formato (igual en la caché): search -> [lugar] o [] ; reverse -> lugar o None, donde
+    def _consultar(self, texto: str, municipio: str | None = None) -> Any:
+        """Resultado de CartoCiudad para un texto, con caché: [lugar] o [] (no encontrado), donde
         lugar = {"lat", "lon", "direccion", "address": {"postcode", "city"}}.
+        Clave: 'cartociudad|search|texto|municipio' (el municipio elige el candidato).
         """
-        clave = f"{tipo}|{' '.join(texto.split()).casefold()}"
+        clave = f"cartociudad|search|{' '.join(texto.split()).casefold()}"
+        clave += f"|{' '.join(municipio.split()).casefold()}" if municipio else ""
+
+        def pedir():
+            lugar = self.scraper.buscar(texto, municipio)
+            return [lugar] if lugar else []
+
+        return self._pedir(clave, texto, pedir)
+
+    def _pedir(self, clave: str, texto: str, pedir) -> Any:
+        """Valor de la caché o, si no está, el de pedir() (al navegador), que se guarda."""
         if clave in self._cache:
             return self._cache[clave]
         if not self.activo:
@@ -380,12 +517,7 @@ class Geocodificador:
             if espera > 0:
                 time.sleep(espera)
             try:
-                if tipo == "reverse":
-                    lat, lon = (float(x) for x in texto.split(","))
-                    datos = self.scraper.inversa(lat, lon)
-                else:
-                    lugar = self.scraper.buscar(texto)
-                    datos = [lugar] if lugar else []
+                datos = pedir()
             except ErrorScraper as e:
                 log.warning("Geocodificación web fallida para '%s': %s", texto, e)
                 return None  # No se cachea: se reintentará en la próxima carga.
@@ -413,9 +545,135 @@ class Geocodificador:
         tmp.replace(self.cache_path)
 
     def cerrar(self) -> None:
-        """Guarda la caché y cierra el navegador."""
+        """Guarda la caché y cierra los navegadores."""
         self.guardar()
         self.scraper.cerrar()
+        self.inverso.cerrar()
+
+
+def _intentos(calle: str | None, municipio: str | None, cp: str | None,
+              provincia: str | None) -> list[tuple[str, str]]:
+    """Búsquedas a probar, sin repetir ninguna. Prioridad: calle > provincia > municipio > CP.
+
+    1. La calle (tal cual, con la 'i' catalana separada y sin número) con municipio y provincia;
+       el CP se añade después, solo como ayuda.
+    2. La calle solo con la provincia (por si el municipio no cuadra).
+    3. Sin calle: municipio y provincia, luego CP y municipio, y por último solo el CP.
+    """
+    def unir(*partes):
+        return ", ".join(p for p in (*partes, "España") if p)
+
+    intentos = []
+    if calle and (municipio or cp or provincia):
+        variantes = [calle]
+        # Conjunción catalana pegada ('Aguilerai Martí', 'Costai Cuxart'): no se separa al cargar
+        # porque es ambiguo ('Pelai', 'Antoni'), pero se prueba también separada.
+        variantes.append(re.sub(r"\b(\w{3,}[aeo])i (?=[A-ZÀ-Ý])", r"\1 i ", calle))
+        variantes.append(re.sub(r"\s+\d[\d\-]*\w?$", "", calle).strip())  # número inexistente
+        for v in variantes:
+            if not v:
+                continue
+            if municipio:
+                intentos.append(("direccion", unir(v, municipio, provincia)))
+            if cp:
+                intentos.append(("direccion", unir(v, " ".join(p for p in (cp, municipio) if p), provincia)))
+        # Sin el tipo de vía ('Calle Real 132' -> 'Real 132'): la web puede tenerla como 'Camino Real'.
+        # Sin provincia: con menos palabras el autocompletado de CartoCiudad acierta más.
+        tipo = re.match(r"([^\W\d_]+)\.?\s+(?:(?:dels|del|de)\s+|d')?(?=\S)", calle, re.I)
+        if tipo and _clave(tipo.group(1)) in TIPOS_VIA and (municipio or cp):
+            sin_tipo = calle[tipo.end():]
+            if municipio:
+                intentos.append(("direccion", unir(sin_tipo, municipio)))
+            if cp:
+                intentos.append(("direccion", unir(sin_tipo, " ".join(p for p in (cp, municipio) if p))))
+        if provincia:
+            intentos.append(("direccion", unir(calle, provincia)))
+    if municipio:
+        intentos.append(("municipio", unir(municipio, provincia)))
+        if cp:
+            intentos.append(("municipio", unir(f"{cp} {municipio}", provincia)))
+    if cp:
+        intentos.append(("municipio", unir(cp)))
+    vistos = set()
+    return [(p, t) for p, t in intentos if not (t.casefold() in vistos or vistos.add(t.casefold()))]
+
+
+# Tipos de vía, otras palabras y partículas: no sirven para saber si la calle encontrada es la buscada.
+TIPOS_VIA = {
+    "calle", "c", "cl", "carrer", "cr", "avenida", "avda", "av", "avd", "avinguda", "paseo", "pso", "pg",
+    "passeig", "plaza", "pza", "pl", "placa", "placeta", "ronda", "rda", "rambla", "rbla", "camino",
+    "cami", "travesia", "trav", "travessera", "carretera", "ctra", "urbanizacion", "urb", "via",
+    "glorieta", "pasaje", "passatge", "ptge", "poligono", "pol", "sector", "barrio", "bo",
+}
+# Separadas de TIPOS_VIA porque quitarlas del principio cambiaría la calle ('Sant Joan', 'Doctor Fleming').
+OTRAS_PALABRAS = {"dr", "doctor", "sant", "santa", "san", "sn", "s", "n", "no", "num", "bajo", "baixos", "local"}
+PARTICULAS = {"de", "del", "dels", "la", "las", "los", "les", "el", "els", "l", "d", "i", "y", "en", "a"}
+
+
+def _palabras_calle(texto: str | None) -> set[str]:
+    """Palabras significativas del nombre de una calle ('Carrer de la Rectoria 6' -> {'rectoria'})."""
+    t = unicodedata.normalize("NFKD", texto or "")
+    t = "".join(c for c in t if not unicodedata.combining(c)).lower()
+    return {p for p in re.split(r"[^a-z0-9]+", t)
+            if p and not p.isdigit() and p not in TIPOS_VIA | OTRAS_PALABRAS and p not in PARTICULAS and len(p) > 1}
+
+
+def _parecidas(a: str, b: str) -> bool:
+    if a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a)):
+        return True
+    return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.8
+
+
+def _misma_calle(calle: str | None, lugar: dict[str, Any]) -> bool:
+    """True si la calle que devuelve la web es la buscada (comparten una palabra significativa).
+
+    Tolera tildes, artículos, tipos de vía en otro idioma ('Calle'/'Carrer') y erratas leves.
+    Si no hay palabras con las que comparar, no se descarta.
+    """
+    buscadas = _palabras_calle(calle)
+    # La calle puede no ser la primera parte: 'Super 365, Travessera de Gràcia, 84, 08006 Barcelona, Spain'.
+    # Se miran todas menos el país y la del CP y la población.
+    partes = [p for p in (lugar.get("direccion") or "").split(",")[:-1] if not re.search(r"\b\d{5}\b", p)]
+    encontradas = set().union(*(_palabras_calle(p) for p in partes)) if partes else set()
+    if not buscadas or not encontradas:
+        return True
+    return any(_parecidas(a, b) for a in buscadas for b in encontradas)
+
+
+def _otro_municipio(municipio: str, ciudad: str) -> bool:
+    """True si 'ciudad' es un municipio distinto de 'municipio' según la tabla del INE.
+
+    'El Sauzal' frente a 'Tacoronte' -> True (son dos municipios). 'La Cuesta' frente a
+    'San Cristóbal de La Laguna' -> False ('La Cuesta' es un barrio, no está en la tabla).
+    Si alguno de los dos no está en la tabla no se puede saber: False.
+    """
+    from ..etl.extractors.comun import municipio_por_nombre
+
+    esperado = next((m for m in (municipio_por_nombre(p) for p in municipio.split("/")) if m), None)
+    encontrado = municipio_por_nombre(ciudad)
+    return bool(esperado and encontrado and esperado[0] != encontrado[0])
+
+
+def _es_solo_cp(lugar: dict[str, Any]) -> bool:
+    """'08031, Spain': la web solo ha localizado el código postal."""
+    primera = ((lugar.get("direccion") or "").split(",") or [""])[0].strip()
+    return bool(re.fullmatch(r"\d{5}", primera))
+
+
+def _es_localidad(lugar: dict[str, Any], municipio: str | None, cp: str | None) -> bool:
+    """True si el resultado de una búsqueda por municipio o CP es ese municipio o ese CP."""
+    direccion = lugar.get("direccion") or ""
+    primera = re.sub(r"^\d{5}\s*", "", direccion.split(",")[0].strip())
+    if "(" in primera:
+        return False  # un sitio con el nombre del municipio, no el municipio
+    cp_lugar = (lugar.get("address") or {}).get("postcode")
+    if cp and cp_lugar == cp:
+        return True
+    ciudad = (lugar.get("address") or {}).get("city")
+    if municipio:
+        return any(_clave(x) and _clave(x) == _clave(y) for x in municipio.split("/") for y in (primera, ciudad or "")) \
+            or bool(primera and _mismo_municipio(municipio, primera))
+    return not primera  # solo el CP: '08031, Spain'
 
 
 def _clave(texto: str) -> str:

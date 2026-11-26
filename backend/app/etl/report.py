@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 Severidad = Literal["reparado", "aviso", "error"]
+Estado = Literal["insertado", "rechazado"]
 
 
 @dataclass
@@ -10,6 +11,15 @@ class Incidencia:
     severidad: Severidad = "error"
     source_id: str | None = None
     campo: str | None = None
+
+
+@dataclass
+class ResultadoRegistro:
+    """Qué ha pasado con un registro del fichero. Sirve para el informe de carga detallado."""
+    source_id: str | None
+    nombre: str | None
+    estado: Estado
+    incidencias: list[Incidencia] = field(default_factory=list)
 
 
 @dataclass
@@ -22,6 +32,7 @@ class PipelineReport:
     erroneos: int = 0
     duplicados: int = 0
     incidencias: list[Incidencia] = field(default_factory=list)
+    registros: list[ResultadoRegistro] = field(default_factory=list)
     ejecucion_id: int | None = None
 
     def add(

@@ -5,7 +5,7 @@ Base del proyecto de **Integración e Interoperabilidad (curso 2026-27)**. Imple
 ## Stack
 
 - **Backend**: Python 3.11+, FastAPI, SQLAlchemy 2, SQLite.
-- **ETL**: un extractor por fuente que carga su fichero (CSV/XML/JSON) y aplica su mapping semántico al esquema global Entidad/Localidad/Provincia; validación, reparación e informe de incidencias; conversión UTM → WGS84 y geocodificación con un scraper Selenium sobre la web gps-coordinates.net.
+- **ETL**: un extractor por fuente que carga su fichero (CSV/XML/JSON) y aplica su mapping semántico al esquema global Entidad/Localidad/Provincia; validación, reparación e informe de incidencias; conversión UTM → WGS84 y geocodificación con scrapers Selenium sobre el visor de CartoCiudad (y gps-coordinates.net para el CP de la Comunitat Valenciana).
 - **Frontend**: HTML/CSS/JS sin build, mapa con OpenLayers.
 - **Documentación**: Swagger/OpenAPI en `/docs` y documentos en `docs/`.
 
@@ -60,9 +60,25 @@ python -m app.cli reiniciar                                        # vacía el a
 python -m app.cli cargar valenciana ..\data\pruebas\cv_errores.csv  # informe detallado de un fichero
 ```
 
-La geocodificación abre un navegador (Chrome por defecto) con Selenium, escribe la dirección en https://www.gps-coordinates.net/ y lee la latitud, la longitud y el CP que muestra la página. Requisitos: `pip install -r backend/requirements.txt` (incluye `selenium`) y tener Google Chrome instalado; Selenium Manager descarga solo el driver. Con `GEOCODIFICADOR_NAVEGADOR=edge` o `firefox` se usa otro navegador, y con `GEOCODIFICADOR_HEADLESS=false` se ve la ventana del navegador mientras trabaja.
+La geocodificación abre un navegador (Chrome por defecto) con Selenium; no se llama a ninguna API, todas las peticiones las hace la propia página:
+
+- **CartoCiudad** (https://www.cartociudad.es/visor/, del IGN/CNIG): escribe la dirección en el buscador del visor, pulsa el primer candidato del autocompletado que es del municipio buscado (si ninguno lo es, no da resultado) y lee las coordenadas, el municipio y el CP del portal de la respuesta interna que recibe la página (`findJsonp`), sacada del registro de red del navegador.
+- **CP**: el de CartoCiudad para el portal siempre sustituye al del origen si no coincide. Si no se encuentra la calle (solo el municipio) no se obtiene CP. - **CP de la Comunitat Valenciana**: el origen trae coordenadas pero no CP, y el visor de CartoCiudad no tiene geocodificación inversa. Para eso se usa https://www.gps-coordinates.net/: se escriben la latitud y la longitud, se pulsa "Get Address" y se lee el CP de la dirección que muestra la página. Se descarta si es de otra provincia.
+
+En la caché las respuestas se guardan con las claves `cartociudad|search|texto|municipio` y `reverse|lat,lon` (inversa). Requisitos: `pip install -r backend/requirements.txt` (incluye `selenium`) y tener Google Chrome instalado; Selenium Manager descarga solo el driver. Con `GEOCODIFICADOR_NAVEGADOR=edge` se usa Edge, y con `GEOCODIFICADOR_HEADLESS=false` se ve la ventana del navegador mientras trabaja.
 
 Con `GEOCODIFICACION_ACTIVA=false` no se abre el navegador: se usa solo la caché de `data/cache/`.
+
+## Ficheros de la entrega 1 (Informe_XXX y Datos_XXX)
+
+```powershell
+cd backend
+python -m app.cli entrega              # CV, CAN y CAT, cada una sobre una BD vacía
+python -m app.cli entrega --zip M11-XX # además comprime los ficheros en entrega1/M11-XX.zip
+```
+
+Para cada fuente vacía el almacén, carga su dataset de `data/raw/` y escribe en `entrega1/`:
+`Informe_XXX.txt` (registros correctos insertados, reparados con el error y la acción correctiva, rechazados con el error, repetidos y avisos) y `Datos_XXX.txt` / `Datos_XXX.xlsx` (tablas Provincia, Localidad y Entidad). Al terminar, el almacén solo tiene la última fuente: `python -m app.cli reiniciar` lo deja con las tres. El `.xlsx` necesita `openpyxl` (está en `requirements.txt`).
 
 ## Tests
 

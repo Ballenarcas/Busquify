@@ -98,17 +98,18 @@ class CatalunyaExtractor(Extractor):
             return None
 
         # E.dirección
-        direccion = self._separar(registro.get("adre_a"), "direccion", inc, numeros=True)
+        direccion = self._separar(registro.get("adre_a"), "direccion", inc, numeros=True, preposiciones=True)
         if not direccion:
             inc.aviso("direccion", "Sin dirección")
 
         # L.nombre, E.código_postal, L.código, P.código, P.nombre
         localidad_nombre, municipio_ine = self._municipio(registro.get("municipi"), inc)
         cp = self._codigo_postal(registro.get("codi_postal"), municipio_ine, inc)
-        if comun.cp_valido(cp):
-            provincia_codigo = cp[:2]
-        elif municipio_ine:
+        # La provincia sale del municipio y, si no se reconoce, del CP (el CP es lo que menos pesa).
+        if municipio_ine:
             provincia_codigo = municipio_ine[:2]
+        elif comun.cp_valido(cp):
+            provincia_codigo = cp[:2]
         else:
             provincia_codigo = None
             inc.aviso("provincia", "No se puede determinar la provincia (sin CP válido ni municipio reconocido)")
@@ -124,10 +125,11 @@ class CatalunyaExtractor(Extractor):
 
         # E.longitud, E.latitud: el origen no los tiene -> geocodificación
         latitud, longitud, cp_geo = comun.geolocalizar(inc, direccion, localidad_nombre, cp, provincia_codigo)
-        if not cp and cp_geo:
-            inc.aviso("codigo_postal", f"CP '{cp_geo}' obtenido por geocodificación")
-            cp = cp_geo
-            provincia_codigo = provincia_codigo or cp[:2]
+        # El CP del origen se comprueba con el de CartoCiudad para la dirección (hay CP erróneos):
+        # el de CartoCiudad siempre manda.
+        cp = comun.comprobar_codigo_postal(inc, cp, cp_geo)
+        if cp and not provincia_codigo:
+            provincia_codigo = cp[:2]
 
         return comun.nueva_entidad(
             self.fuente, source_id, registro,
@@ -139,12 +141,13 @@ class CatalunyaExtractor(Extractor):
         )
 
     @staticmethod
-    def _separar(valor: Any, campo: str, inc: comun.Incidencias, numeros: bool = False) -> str | None:
+    def _separar(valor: Any, campo: str, inc: comun.Incidencias, numeros: bool = False,
+                 preposiciones: bool = False) -> str | None:
         """Los textos de esta fuente llegan sin espacios: se separan de forma heurística (aviso)."""
         t = comun.texto(valor)
         if not t or " " in t:
             return t
-        nuevo = comun.separar_palabras(t, numeros=numeros)
+        nuevo = comun.separar_palabras(t, numeros=numeros, preposiciones=preposiciones)
         if nuevo != t:
             inc.aviso(campo, f"Texto sin espacios '{t}': separación heurística -> '{nuevo}' (revisar)")
         return nuevo

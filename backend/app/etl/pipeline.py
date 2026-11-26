@@ -9,7 +9,7 @@ from ..geo.geocoder import get_geocodificador
 from ..models import CargaEjecucion
 from .extractors import get_extractor
 from .loader import upsert_entidad
-from .report import PipelineReport
+from .report import PipelineReport, ResultadoRegistro
 
 FUENTES_SOPORTADAS = ("canarias", "catalunya", "valenciana")
 
@@ -41,6 +41,13 @@ def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
             entidad = extractor.extraer(registro, report)
             nuevas = report.incidencias[antes:]      # incidencias de ESTE registro
 
+            resultado = ResultadoRegistro(
+                source_id=entidad["source_id"] if entidad else extractor.clave(registro),
+                nombre=entidad["nombre"] if entidad else None,
+                estado="rechazado", incidencias=nuevas,
+            )
+            report.registros.append(resultado)
+
             if entidad is None or any(i.severidad == "error" for i in nuevas):
                 report.erroneos += 1
                 continue
@@ -52,8 +59,10 @@ def run_pipeline(session: Session, fuente: str, path: Path) -> PipelineReport:
                 report.erroneos += 1
                 report.add(mensaje=f"No se pudo guardar la entidad: {exc}",
                            severidad="error", source_id=entidad["source_id"])
+                resultado.incidencias = [*nuevas, report.incidencias[-1]]
                 continue
 
+            resultado.estado = "insertado"
             report.correctos += 1
             if any(i.severidad == "reparado" for i in nuevas):
                 report.reparados += 1

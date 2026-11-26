@@ -93,6 +93,20 @@ def test_municipios_tabla_ine() -> None:
 def test_calle_para_geocodificar() -> None:
     assert comun.calle_para_geocodificar("Calle Lomo La Plana, 28, 2º B") == "Calle Lomo La Plana 28"
     assert comun.calle_para_geocodificar("Calle Doctor Verneau, s/n") == "Calle Doctor Verneau"
+    assert comun.calle_para_geocodificar("Travessera de Gràcia, 84baixos") == "Travessera de Gràcia 84"
+    assert comun.calle_para_geocodificar("Carrer Centre 10àtic 1a") == "Carrer Centre 10"
+    assert comun.calle_para_geocodificar("Pelai 44, 5e 3ª") == "Pelai 44"
+    assert comun.calle_para_geocodificar("Calle 18 de Julio, 5") == "Calle 18 de Julio 5"
+
+
+def test_separar_preposiciones_en_direcciones() -> None:
+    sep = lambda t: comun.separar_palabras(t, numeros=True, preposiciones=True)
+    assert sep("TravesseradeGràcia,84baixos") == "Travessera de Gràcia, 84baixos"
+    assert sep("GranViadelesCortsCatalanes,1000") == "Gran Via de les Corts Catalanes, 1000"
+    assert sep("PlaçadelaVila,1") == "Plaça de la Vila, 1"
+    assert sep("AlcaldeRovira,3") == "Alcalde Rovira, 3"
+    # Sin preposiciones=True (nombres) no cambia lo de siempre.
+    assert comun.separar_palabras("SolidàriadelVallès") == "Solidàriadel Vallès"
 
 
 def test_email_con_nota_entre_parentesis(inc, informe) -> None:
@@ -122,3 +136,32 @@ def test_telefono_con_extension_y_prefijo_repetido(inc) -> None:
 
 def test_url_perfil_de_instagram(inc) -> None:
     assert comun.url("http://@teixpetaniloyant(Instagram)", inc) == "https://www.instagram.com/teixpetaniloyant"
+
+
+def test_comprobar_codigo_postal() -> None:
+    from app.etl.report import PipelineReport
+
+    inc = comun.Incidencias(PipelineReport("catalunya", "x"), "1")
+    assert comun.comprobar_codigo_postal(inc, "08031", "08016") == "08016"  # CP del origen erróneo
+    assert comun.comprobar_codigo_postal(inc, "08006", "08006") == "08006"
+    assert comun.comprobar_codigo_postal(inc, "08901", "08801") == "08801"  # otra zona: CartoCiudad manda
+    assert comun.comprobar_codigo_postal(inc, "08006", None) == "08006"  # sin dirección exacta: se mantiene
+    assert comun.comprobar_codigo_postal(inc, None, "17003") == "17003"
+
+
+def test_cp_de_valencia_por_geocodificacion_inversa(monkeypatch) -> None:
+    from app.etl.report import PipelineReport
+    from app.geo import geocoder
+
+    cps = ["46002", "12001", None]
+
+    class Falso:
+        def codigo_postal_inverso(self, lat, lon):
+            return cps.pop(0)
+
+    monkeypatch.setattr(geocoder, "get_geocodificador", lambda: Falso())
+    inc = comun.Incidencias(PipelineReport("valenciana", "x"), "1")
+    assert comun.codigo_postal_por_coordenadas(inc, 39.47, -0.37, "46") == "46002"
+    assert comun.codigo_postal_por_coordenadas(inc, 39.47, -0.37, "46") is None  # otra provincia
+    assert comun.codigo_postal_por_coordenadas(inc, 39.47, -0.37, "46") is None  # no encontrado
+    assert comun.codigo_postal_por_coordenadas(inc, None, None, "46") is None

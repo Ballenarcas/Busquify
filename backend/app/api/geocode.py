@@ -9,7 +9,7 @@ router = APIRouter(prefix="/geocode", tags=["Geocodificación"])
 
 
 def _lookup(query: str) -> dict[str, float] | None:
-    """Coordenadas de un texto con el scraper Selenium de gps-coordinates.net (con caché)."""
+    """Coordenadas de un texto con el scraper Selenium del visor de CartoCiudad (con caché)."""
     geocodificador = get_geocodificador()
     punto = geocodificador.buscar_texto(query)
     geocodificador.guardar()
@@ -45,7 +45,7 @@ def _entity_coordinates(entity: Entidad) -> dict[str, float] | None:
     return coordinates
 
 
-@router.get("", summary="Localiza una dirección con el scraper de gps-coordinates.net")
+@router.get("", summary="Localiza una dirección con el scraper de CartoCiudad")
 def geocode_address(query: str = Query(min_length=3, max_length=500)) -> dict[str, float] | None:
     return _lookup(query)
 
