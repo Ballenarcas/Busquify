@@ -39,7 +39,7 @@ frontend/                        (8) búsqueda, mapa y carga
 | `data/raw/catalunya/Entitats_ONGD_pretty.xml` | Dataset de Catalunya (XML, 765 `<entitat>`). | Igual. |
 | `data/raw/valenciana/entidades_CV.csv` | Dataset de la Comunitat Valenciana (CSV, 1.697 filas). | Igual. Los ficheros subidos por la API de carga también se guardan aquí, con fecha delante, pero no se versionan. |
 | `data/ref/municipios.csv` | Relación de municipios del INE a 1-1-2026 (`CPRO;CMUN;NOMBRE`, 8.132 filas). | Tabla de referencia **externa** para restaurar nombres de municipios (Catalunya), dar el nombre oficial (Valencia, Canarias) y deducir la provincia de un municipio. |
-| `data/cache/geocode_web.json` | Caché de respuestas de gps-coordinates.net (Selenium). | La consulta el geocodificador antes de pedir nada por red. Se versiona para que cargar no dependa de Internet. |
+| `data/cache/geocode_web.json` | Caché de respuestas del visor de CartoCiudad y de las búsquedas inversas de gps-coordinates.net (Selenium). | La consulta el geocodificador antes de pedir nada por red. Se versiona para que cargar no dependa de Internet. |
 | `data/demo/{canarias.json,catalunya.xml,valenciana.csv}` | Los tres datasets de la demo (12 registros cada uno). | Demo principal: vaciar la base, cargarlos y revisar los rechazados con `docs/consultas_demo.sql`. |
 | `data/pruebas/*_errores.*` | Un fichero por fuente con errores puestos a propósito. Cada fila es un tipo de error. | Para enseñar el informe en la demo: `python -m app.cli cargar …`. Resultados esperados en `docs/demo.md`. |
 | `data/warehouse/busquify.db` | El almacén SQLite. | Lo crea la app al arrancar. No se versiona. |
@@ -161,11 +161,11 @@ frontend/                        (8) búsqueda, mapa y carga
 | `_separar` | Nombre y dirección sin espacios. | Si el texto no tiene espacios, `separar_palabras` + **aviso** "revisar" (es heurística). |
 | `_municipio` | Restaura el municipio. | `municipio_por_nombre` en las provincias catalanas. Si lo encuentra → nombre oficial (**reparado**) y código INE. Si no, heurística + **aviso**. |
 | `_codigo_postal` | Valida el CP con la provincia. | Formato con `comun.codigo_postal`. Prefijo inexistente (`00800`) → se sustituye por la provincia del municipio, `08800` (**reparado**). CP de otra provincia (`28003`) → **aviso**, se mantiene. CP que no corresponde a la provincia del municipio → **aviso**. |
-| Provincia | P.nombre. | Prefijo del CP (ya reparado) o, si falta, el del municipio INE → tabla `PROVINCIAS`. |
+| Provincia | P.nombre. | Prefijo del municipio INE o, si no se reconoce, el del CP (ya reparado) → tabla `PROVINCIAS`. El CP es lo que menos pesa. |
 | Ámbito | E.ambito. | El origen no clasifica por colectivo: elegido por IA (Gemini o Claude) entre los 12 ámbitos a partir del nombre, la naturaleza y la web; con caché en `data/cache/ambitos.json` y `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` si no hay IA. |
 | Descripción | E.descripción. | `NATURALESA`: diccionario cerrado con los 12 valores y sus espacios (`"AssociacióEstatal"` → `"Associació Estatal"`). Reparación exacta. |
 | Contacto, URL | Emails y webs sin puntos. | `telefonos` (fijo + móvil, varios por campo), `email` y `url` de `comun`. |
-| Coordenadas | No vienen en el origen. | `geolocalizar(dirección, municipio, CP, provincia)`. Si no había CP y la geocodificación da uno, se usa (**aviso**). |
+| Coordenadas | No vienen en el origen. | El wrapper las pide al conversor (CartoCiudad). `comprobar_codigo_postal`: si CartoCiudad da el CP del portal y no coincide con el del origen, se corrige (**reparado**); si el origen no tenía CP, se usa (**aviso**). |
 
 **Por qué así (Catalunya)**
 
@@ -211,7 +211,7 @@ frontend/                        (8) búsqueda, mapa y carga
 | Archivo | Qué hace | Cómo |
 | --- | --- | --- |
 | `servicios/conversor/utm.py` | `utm_a_wgs84(x, y, huso)` → `(lat, lon)` o `None`. | Con `pyproj`: `Transformer.from_crs(25800 + huso, 4326, always_xy=True)` (ETRS89 UTM → WGS84). El transformador se cachea. El conversor lo expone en `GET /utm`. |
-| `servicios/conversor/geocodificador.py` | Geocodificación con Selenium sobre gps-coordinates.net: scraper, caché y validación de resultados. | Ver los detalles a continuación. |
+| `servicios/conversor/geocodificador.py` | Geocodificación con Selenium sobre el visor de CartoCiudad (y gps-coordinates.net para la inversa): scrapers, caché y validación de resultados. | Ver los detalles a continuación. |
 
 Detalles de `servicios/conversor/geocodificador.py`:
 
@@ -219,11 +219,11 @@ Detalles de `servicios/conversor/geocodificador.py`:
   - 1.º `"calle, CP municipio, provincia, España"` → precisión "direccion" (solo si el resultado trae CP: sin CP la web ha devuelto el municipio);
   - 2.º `"municipio, provincia, España"` → precisión "municipio".
   - **Descarta** un resultado si su CP es de otra provincia, o si se buscó una calle y apareció en **otro municipio** (`_mismo_municipio`: "Fonollar 14, Barcelona" encontrado en Badalona es un falso positivo).
-- **`codigo_postal_inverso(lat, lon)`**: búsqueda inversa de la web (rellena latitud y longitud y pulsa «Get Address») → CP de la dirección devuelta.
-- **`_consultar(tipo, texto)`**:
-  - la clave es `search|<texto>` o `reverse|<lat>,<lon>`;
+- **`codigo_postal_inverso(lat, lon)`**: el visor de CartoCiudad no tiene búsqueda inversa, así que se usa gps-coordinates.net (`ScraperGpsCoordinates`: rellena latitud y longitud y pulsa «Get Address») → CP de la dirección devuelta.
+- **`_consultar(texto, municipio)`** (y `_pedir`, común con la inversa):
+  - la clave es `cartociudad|search|<texto>|<municipio>` o `reverse|<lat>,<lon>`;
   - si está en la caché, la devuelve sin red;
-  - si no, y la geocodificación está activa: pregunta a la web con Selenium (`ScraperGpsCoordinates`, con una pausa de 1 s entre búsquedas) y guarda lat, lon, la dirección que devuelve la web y de ella el CP y la ciudad.
+  - si no, y la geocodificación está activa: pregunta al visor con Selenium (`ScraperCartoCiudad`, con una pausa de 1 s entre búsquedas): escribe el texto en el buscador, pulsa el candidato del municipio buscado y lee del registro de red la respuesta interna de la página (`candidatesJsonp`/`findJsonp`). Guarda lat, lon, la dirección, el CP del portal y el municipio.
   - Las respuestas «no encontrado» también se cachean. Los fallos del navegador o de la red no; y un lugar fuera de España se trata como fallo del scraper.
 - **`guardar()`**: escribe la caché cada 25 consultas nuevas y al final de cada carga (escritura atómica: fichero `.tmp` + `replace`).
 - **`get_geocodificador()`**: instancia única (`lru_cache`) configurada con `Settings`.
@@ -231,7 +231,7 @@ Detalles de `servicios/conversor/geocodificador.py`:
 ### Por qué así
 
 - **`pyproj` para la conversión UTM.** Es la librería de referencia (PROJ): es exacta, no necesita red y es determinista. Va dentro del conversor de coordenadas (servicio HTTP del diagrama), junto a la geocodificación con Selenium. *Para la conversión UTM no se usa Selenium: pyproj es exacto y no necesita red.*
-- **Selenium sobre gps-coordinates.net para geocodificar.** Es la técnica del material de apoyo de la asignatura: automatizar una web de geocodificación como lo haría una persona. Es gratuita y no necesita clave. El scraper (`ScraperGpsCoordinates`) quita con JavaScript el aviso de cookies que tapa el formulario, espera a que la web termine de crear su mapa (que rellena el formulario con un ejemplo) y descarta cualquier resultado fuera de España. Se usa Chrome por defecto (`GEOCODIFICADOR_NAVEGADOR`), sin ventana salvo con `GEOCODIFICADOR_HEADLESS=false`. *Alternativas descartadas: la API de Nominatim (más rápida y estable, pero no es la técnica pedida) y Google Geocoding (clave de pago y no permite guardar los resultados).*
+- **Selenium sobre el visor de CartoCiudad para geocodificar.** Es la técnica del material de apoyo de la asignatura: automatizar una web de geocodificación como lo haría una persona. CartoCiudad es el callejero oficial del IGN: da el CP del portal, más fiable que el de las fuentes (por eso, si no coincide, el CP del origen se corrige). Es gratuito y no necesita clave. El scraper (`ScraperCartoCiudad`) lee la respuesta interna de la página del registro de red del navegador, así que necesita Chrome (por defecto) o Edge (`GEOCODIFICADOR_NAVEGADOR`), sin ventana salvo con `GEOCODIFICADOR_HEADLESS=false`. Para el CP a partir de coordenadas (CV), que el visor no ofrece, se usa gps-coordinates.net (`ScraperGpsCoordinates`), que quita con JavaScript el aviso de cookies y descarta cualquier resultado fuera de España. *Alternativas descartadas: la API de Nominatim (más rápida y estable, pero no es la técnica pedida) y Google Geocoding (clave de pago y no permite guardar los resultados).*
 - **Geocodificar en la carga, no al consultar.** El enunciado pide que las entidades estén **en el almacén** con su longitud y latitud. Así la búsqueda por zona del mapa (`bbox`) funciona con SQL y consultar no depende de la red.
 - **Dos intentos (dirección → municipio).** Una coordenada aproximada **marcada con aviso** es más útil que ninguna: la entidad aparece en el mapa en su municipio y el informe dice que no es exacta.
 - **Descartar falsos positivos (otra provincia u otro municipio).** Un geocodificador devuelve «lo más parecido», aunque esté en otra ciudad. Preferimos una coordenada aproximada correcta a una exacta equivocada.

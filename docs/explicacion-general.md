@@ -215,7 +215,7 @@ El mapa necesita latitud y longitud, y cada fuente es distinta:
 | Fuente | Origen de las coordenadas | Resultado |
 | --- | --- | --- |
 | C. Valenciana | UTM ETRS89 huso 30 (EPSG:25830) → WGS84 (EPSG:4326) con `pyproj`, validando que caen dentro de la Comunitat | 100 % |
-| Canarias | Geocodificación de la dirección con Selenium sobre gps-coordinates.net | Ver el informe de la carga |
+| Canarias | Geocodificación de la dirección con Selenium sobre el visor de CartoCiudad | Ver el informe de la carga |
 | Catalunya | Igual. Muchas son aproximadas (centro del municipio), porque las direcciones llegan sin espacios | Ver el informe de la carga |
 
 Cómo funciona el geocodificador:
@@ -223,7 +223,7 @@ Cómo funciona el geocodificador:
 1. Busca la **dirección** (calle + número + municipio + CP).
 2. Si no la encuentra, busca el **municipio** y lo marca como aproximado (aviso).
 3. **Rechaza los falsos positivos**: un resultado cuyo CP es de otra provincia, o una calle con el mismo nombre encontrada en **otro municipio** ("Fonollar 14, Barcelona" encontrada en Badalona).
-4. Usa **Selenium** para manejar la web gps-coordinates.net como lo haría una persona, con una pausa entre búsquedas, y **guarda cada respuesta en una caché** (`data/cache/geocode_web.json`). La primera carga completa tarda horas; con la caché versionada, las siguientes no abren el navegador.
+4. Usa **Selenium** para manejar el visor de CartoCiudad (y gps-coordinates.net para el CP a partir de coordenadas) como lo haría una persona, con una pausa entre búsquedas, y **guarda cada respuesta en una caché** (`data/cache/geocode_web.json`). La primera carga completa tarda horas; con la caché versionada, las siguientes no abren el navegador.
 
 El **código postal** que falta se obtiene del mismo servicio: de la dirección encontrada en Canarias y por geocodificación inversa de las coordenadas en Valencia.
 

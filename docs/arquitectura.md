@@ -35,7 +35,7 @@ flowchart TB
     WCAN["Wrapper_CAN :8101<br/>API de búsqueda<br/>JSON"]
     WCAT["Wrapper_CAT :8102<br/>API de búsqueda<br/>XML → JSON"]
     WCV["Wrapper_CV :8103<br/>API de búsqueda<br/>CSV → JSON"]
-    CONV["Conversor de coordenadas :8100<br/>Selenium (gps-coordinates.net) · pyproj"]
+    CONV["Conversor de coordenadas :8100<br/>Selenium (CartoCiudad) · pyproj"]
 
     ECAN <-- "JSON CAN (HTTP)" --> WCAN
     ECAT <-- "JSON CAT (HTTP)" --> WCAT
@@ -50,7 +50,7 @@ flowchart TB
 | **Wrapper_CAN** | `app.servicios.wrappers.canarias:app` (:8101) | Lee el JSON de Canarias y lo sirve paginado en `GET /registros`. Como la fuente no trae coordenadas, pide al conversor las de cada registro y las añade en `_coordenadas`. |
 | **Wrapper_CAT** | `app.servicios.wrappers.catalunya:app` (:8102) | Lee el XML de Catalunya y lo sirve como JSON. También pide las coordenadas al conversor. |
 | **Wrapper_CV** | `app.servicios.wrappers.valenciana:app` (:8103) | Lee el CSV de la Comunitat Valenciana y lo sirve como JSON. La fuente ya trae coordenadas (UTM). |
-| **Conversor de coordenadas** | `app.servicios.conversor:app` (:8100) | `GET /coordenadas`: dirección → coordenadas y CP, con **Selenium** sobre gps-coordinates.net (material de apoyo de la asignatura), validación y caché. `GET /utm`: UTM ETRS89 → WGS84 con pyproj. `GET /codigo-postal`: coordenadas → CP. `GET /buscar`: texto libre → coordenadas. |
+| **Conversor de coordenadas** | `app.servicios.conversor:app` (:8100) | `GET /coordenadas`: dirección → coordenadas y CP, con **Selenium** sobre el visor de CartoCiudad (material de apoyo de la asignatura), validación y caché. `GET /utm`: UTM ETRS89 → WGS84 con pyproj. `GET /codigo-postal`: coordenadas → CP (Selenium sobre gps-coordinates.net, porque el visor no tiene búsqueda inversa). `GET /buscar`: texto libre → coordenadas. |
 | **API de búsqueda y de carga** | `app.main:app` (:8000) | API REST para los dos formularios, y la web (`frontend/`). |
 
 Los wrappers son **transformación sintáctica**: devuelven los mismos campos y valores que el origen
@@ -144,7 +144,7 @@ El informe siempre cumple `total = correctos + erróneos + duplicados`.
   REST, así que una fuente puede cambiar de formato o de ubicación sin tocar el back-end.
 - **El conversor lo llaman los wrappers de las fuentes sin coordenadas** (CAN y CAT), como dibuja el
   diagrama. La CV ya trae coordenadas: su extractor solo pide al conversor el paso a WGS84 y el CP.
-- **Selenium para geocodificar** (gps-coordinates.net), la técnica del seminario de la asignatura.
+- **Selenium para geocodificar** (visor de CartoCiudad; gps-coordinates.net solo para el CP inverso), la técnica del seminario de la asignatura.
   Para no depender de la web en cada recarga, cada respuesta se guarda en `data/cache/geocode_web.json`.
 - **Puertos e inyección de dependencias** en lugar de importar la infraestructura desde los
   extractores. Así se prueban con implementaciones falsas y la tecnología se puede cambiar sin tocar

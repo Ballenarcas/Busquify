@@ -127,7 +127,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** Hay una lista de rellenos por fuente, que se pasa a `comun.email(relleno=...)`.
 
 ### 23. ¿De dónde sale el código postal en CV?
-- **Respuesta:** El CSV no tiene CP. Si hay coordenadas válidas, se obtiene por geocodificación inversa (búsqueda inversa de gps-coordinates.net). Si no hay coordenadas, se geocodifica la dirección y se toma el CP del resultado. Un CP que no es de la provincia del registro se descarta.
+- **Respuesta:** El CSV no tiene CP. Si hay coordenadas válidas, se obtiene por geocodificación inversa (búsqueda inversa de gps-coordinates.net, porque el visor de CartoCiudad no la tiene). Si no hay coordenadas, se geocodifica la dirección y se toma el CP del resultado. Un CP que no es de la provincia del registro se descarta.
 - **Por qué:** El CP es un campo de búsqueda del esquema global.
 - **Decisión:** El CP calculado se marca como aviso, porque no viene del origen, y se valida contra la provincia.
 
@@ -280,17 +280,17 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ## 7. Geocodificación (9)
 
 ### 52. ¿Qué servicio de geocodificación usáis?
-- **Respuesta:** La web gps-coordinates.net manejada con **Selenium** (`ScraperGpsCoordinates`, en `backend/app/servicios/conversor/geocodificador.py`): escribe la dirección en el formulario y pulsa «Get GPS Coordinates»; para la inversa rellena latitud y longitud y pulsa «Get Address». La validación de los resultados y la caché están en la clase `Geocodificador`, en el mismo fichero.
-- **Por qué:** Es la técnica del material de apoyo de la asignatura; la web es gratuita y no necesita clave.
+- **Respuesta:** El visor de CartoCiudad (IGN) manejado con **Selenium** (`ScraperCartoCiudad`, en `backend/app/servicios/conversor/geocodificador.py`): escribe la dirección en el buscador, pulsa el candidato del municipio buscado y lee las coordenadas y el CP del portal de la respuesta interna de la página. Para la inversa (CP de unas coordenadas, en la CV) el visor no sirve y se usa gps-coordinates.net (`ScraperGpsCoordinates`): rellena latitud y longitud y pulsa «Get Address». La validación de los resultados y la caché están en la clase `Geocodificador`, en el mismo fichero.
+- **Por qué:** Es la técnica del material de apoyo de la asignatura; CartoCiudad es el callejero oficial, gratuito y sin clave, y da el CP del portal, más fiable que el de las fuentes.
 - **Decisión:** Geocodificación web para CAN y CAT (decisión del grupo).
 
 ### 53. ¿Cómo funciona el Selenium y cómo evitáis saturar la web?
-- **Respuesta:** Se abre un único navegador (Chrome por defecto, sin ventana salvo `GEOCODIFICADOR_HEADLESS=false`) y se reutiliza. Para cada búsqueda se escribe la dirección en `#address`, se pulsa el botón y se espera hasta 15 s a que la página rellene `#latitude`, `#longitude` y la dirección. Entre búsquedas hay una pausa de 1 s (con un lock y `time.monotonic`), y cada respuesta se guarda en la caché.
-- **Por qué:** La pausa evita saturar una web pública. El aviso de cookies tapa el formulario, así que se quita con JavaScript sin aceptar nada; y la web crea un mapa al cargar que rellena el formulario con un ejemplo, por eso se espera a que el formulario se estabilice antes de buscar.
+- **Respuesta:** Se abre un único navegador (Chrome por defecto, o Edge; sin ventana salvo `GEOCODIFICADOR_HEADLESS=false`) y se reutiliza. Para cada búsqueda se escribe la dirección en el buscador del visor, se pulsa el candidato y se espera hasta 15 s a que llegue la respuesta interna, que se lee del registro de red del navegador. Entre búsquedas hay una pausa de 1 s (con un lock y `time.monotonic`), y cada respuesta se guarda en la caché.
+- **Por qué:** La pausa evita saturar una web pública. Leer la respuesta interna da el CP del portal y el municipio sin depender de cómo los pinta la página.
 - **Decisión:** Una caché persistente y un único punto de acceso (`get_geocodificador`, singleton con `lru_cache`).
 
 ### 54. ¿Cómo funciona la caché?
-- **Respuesta:** Es un JSON en `data/cache/geocode_web.json`. La clave es `search|<texto>` o `reverse|<lat>,<lon>`. Se guarda cada 25 consultas nuevas y al final de cada carga, aunque la carga falle, escribiendo primero en `.tmp` y renombrando después. También se cachean las respuestas vacías, pero no los errores de red.
+- **Respuesta:** Es un JSON en `data/cache/geocode_web.json`. La clave es `cartociudad|search|<texto>|<municipio>` o `reverse|<lat>,<lon>`. Se guarda cada 25 consultas nuevas y al final de cada carga, aunque la carga falle, escribiendo primero en `.tmp` y renombrando después. También se cachean las respuestas vacías, pero no los errores de red.
 - **Por qué:** Si no, la primera carga completa tarda muchísimo y cada recarga lo repetiría. La caché versionada hace que la demo no dependa de la red.
 - **Decisión:** Caché versionada en git y escritura atómica para no corromperla.
 
@@ -516,7 +516,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ### 96. ¿Por qué no usar Google Maps u otro geocodificador?
 - **Respuesta:** Google necesita una clave y facturación, y sus condiciones limitan almacenar los resultados. La API de Nominatim sería más rápida y estable que Selenium, pero se sigue la técnica del material de apoyo (automatizar una web con Selenium).
 - **Por qué:** Necesitamos guardar las coordenadas en el almacén.
-- **Decisión:** Selenium sobre gps-coordinates.net, con el inconveniente de la lentitud y de depender del HTML de la web, que se compensan con la caché.
+- **Decisión:** Selenium sobre el visor de CartoCiudad (y gps-coordinates.net para la inversa), con el inconveniente de la lentitud y de depender del HTML de la web, que se compensan con la caché.
 
 ### 97. ¿Por qué no usar Pandas?
 - **Respuesta:** Se procesa registro a registro con la librería estándar (`csv`, `xml.etree`, `json`).

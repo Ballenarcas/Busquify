@@ -223,7 +223,7 @@ La separación de palabras es heurística y falla con las preposiciones ("Solid�
 Vienen en UTM ETRS89 huso 30 (EPSG:25830). Con `pyproj` se pasan a WGS84 (EPSG:4326). Si faltan, se toman del WKT, y se valida que caen dentro de la Comunitat.
 
 **¿Y las de Canarias y Catalunya?**
-Con Selenium sobre gps-coordinates.net (`backend/app/servicios/conversor/geocodificador.py`): primero la dirección y, si no se encuentra, el municipio (aviso de coordenada aproximada). Se descartan los resultados de otra provincia o de otro municipio. Las respuestas se guardan en `data/cache/geocode_web.json`, así que la recarga no abre el navegador ni necesita red.
+Con Selenium sobre el visor de CartoCiudad (`backend/app/servicios/conversor/geocodificador.py`): primero la dirección y, si no se encuentra, el municipio (aviso de coordenada aproximada). Se descartan los resultados de otra provincia o de otro municipio. Las respuestas se guardan en `data/cache/geocode_web.json`, así que la recarga no abre el navegador ni necesita red.
 
 **¿De dónde sale el CP de CV si el origen no lo tiene?**
 De la geocodificación inversa de sus coordenadas. Se descarta si el CP es de otra provincia.

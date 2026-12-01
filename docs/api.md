@@ -35,7 +35,7 @@ Mismos filtros que `/api/search` (sin paginación) y `limit` (1-5000, por defect
 
 ### `POST /api/geocode/entities/{entity_id}`
 
-Busca la dirección de una entidad en gps-coordinates.net (mismo geocodificador y caché que el ETL) y guarda sus coordenadas en `entidades`. Si no encuentra la dirección completa, intenta localizar la localidad. Devuelve `longitud` y `latitud`; responde `404` si la entidad no existe o no se puede localizar.
+Busca la dirección de una entidad en el visor de CartoCiudad (mismo geocodificador y caché que el ETL) y guarda sus coordenadas en `entidades`. Si no encuentra la dirección completa, intenta localizar la localidad. Devuelve `longitud` y `latitud`; responde `404` si la entidad no existe o no se puede localizar.
 
 ## Carga
 
