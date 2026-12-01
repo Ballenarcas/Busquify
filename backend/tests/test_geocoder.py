@@ -4,7 +4,8 @@ de resultados incoherentes. Sin red ni navegador: se simula lo que devolvería l
 import json
 import re
 
-from app.geo.geocoder import (Geocodificador, _elegir_candidato, _en_espana, _es_solo_cp, _interpretar, _jsonp,
+from app.servicios.conversor.geocodificador import (
+    Geocodificador, _elegir_candidato, _en_espana, _es_solo_cp, _interpretar, _jsonp,
                               _es_localidad, _es_solo_municipio, _lugar_cartociudad, _misma_calle)
 
 
@@ -266,20 +267,21 @@ def test_se_prueba_la_calle_sin_tipo_de_via(tmp_path) -> None:
     assert not any(t.startswith("Joan") for t in g.buscadas)
 
 
-def test_cp_es_el_del_portal_y_solo_si_se_encuentra_la_calle(monkeypatch) -> None:
-    from app.etl.extractors import comun
-    from app.etl.report import PipelineReport
-    from app.geo import geocoder
+def test_cp_es_el_del_portal_y_solo_si_se_encuentra_la_calle() -> None:
+    from app.aplicacion.extractores import get_extractor
+    from app.aplicacion.puertos import Coordenadas
+    from app.dominio import normalizacion as comun
+    from app.dominio.informe import PipelineReport
 
-    resultados = [geocoder.Resultado(41.36, 2.10, "08901", "direccion"),
-                  geocoder.Resultado(41.35, 2.11, "08902", "municipio")]
+    resultados = [Coordenadas(41.36, 2.10, "08901", "direccion"),
+                  Coordenadas(41.35, 2.11, "08902", "municipio")]
 
     class Falso:
-        def buscar(self, *a):
+        def geocodificar(self, *a):
             return resultados.pop(0)
 
-    monkeypatch.setattr(geocoder, "get_geocodificador", lambda: Falso())
+    extractor = get_extractor("catalunya", Falso())
     inc = comun.Incidencias(PipelineReport("catalunya", "x"), "1")
-    assert comun.geolocalizar(inc, "Carrer Centre 10", "L'Hospitalet de Llobregat", "08901", "08") == (41.36, 2.10, "08901")
+    assert extractor.geolocalizar(inc, "Carrer Centre 10", "L'Hospitalet de Llobregat", "08901", "08") == (41.36, 2.10, "08901")
     # Solo el municipio: el CP sería el de su centro, no se usa.
-    assert comun.geolocalizar(inc, "Carrer X 1", "L'Hospitalet de Llobregat", None, "08") == (41.35, 2.11, None)
+    assert extractor.geolocalizar(inc, "Carrer X 1", "L'Hospitalet de Llobregat", None, "08") == (41.35, 2.11, None)

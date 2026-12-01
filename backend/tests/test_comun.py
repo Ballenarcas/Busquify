@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.etl.extractors import comun
+from app.dominio import normalizacion as comun
 
 
 @pytest.fixture
@@ -139,7 +139,7 @@ def test_url_perfil_de_instagram(inc) -> None:
 
 
 def test_comprobar_codigo_postal() -> None:
-    from app.etl.report import PipelineReport
+    from app.dominio.informe import PipelineReport
 
     inc = comun.Incidencias(PipelineReport("catalunya", "x"), "1")
     assert comun.comprobar_codigo_postal(inc, "08031", "08016") == "08016"  # CP del origen erróneo
@@ -149,19 +149,19 @@ def test_comprobar_codigo_postal() -> None:
     assert comun.comprobar_codigo_postal(inc, None, "17003") == "17003"
 
 
-def test_cp_de_valencia_por_geocodificacion_inversa(monkeypatch) -> None:
-    from app.etl.report import PipelineReport
-    from app.geo import geocoder
+def test_cp_de_valencia_por_geocodificacion_inversa() -> None:
+    from app.aplicacion.extractores import get_extractor
+    from app.dominio.informe import PipelineReport
 
     cps = ["46002", "12001", None]
 
     class Falso:
-        def codigo_postal_inverso(self, lat, lon):
+        def codigo_postal(self, lat, lon):
             return cps.pop(0)
 
-    monkeypatch.setattr(geocoder, "get_geocodificador", lambda: Falso())
+    extractor = get_extractor("valenciana", Falso())
     inc = comun.Incidencias(PipelineReport("valenciana", "x"), "1")
-    assert comun.codigo_postal_por_coordenadas(inc, 39.47, -0.37, "46") == "46002"
-    assert comun.codigo_postal_por_coordenadas(inc, 39.47, -0.37, "46") is None  # otra provincia
-    assert comun.codigo_postal_por_coordenadas(inc, 39.47, -0.37, "46") is None  # no encontrado
-    assert comun.codigo_postal_por_coordenadas(inc, None, None, "46") is None
+    assert extractor.codigo_postal_por_coordenadas(inc, 39.47, -0.37, "46") == "46002"
+    assert extractor.codigo_postal_por_coordenadas(inc, 39.47, -0.37, "46") is None  # otra provincia
+    assert extractor.codigo_postal_por_coordenadas(inc, 39.47, -0.37, "46") is None  # no encontrado
+    assert extractor.codigo_postal_por_coordenadas(inc, None, None, "46") is None

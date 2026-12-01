@@ -66,19 +66,19 @@ Decisiones sobre el almacén:
              extraer(): mapping + validación + reparación                  autogenerados
 ```
 
-No hay wrappers: siguiendo la indicación del profesor, **cada extractor carga directamente el fichero de su fuente**. Dentro del extractor hay dos pasos bien separados:
+Cada fuente tiene un **wrapper** (servicio REST) que lee su fichero y lo sirve como JSON, y un **extractor** que aplica el mapping. Son dos pasos bien separados:
 
-| | `cargar(path)` | `extraer(registro)` |
+| | Wrapper (`GET /registros`) | Extractor (`extraer(registro)`) |
 | --- | --- | --- |
 | Qué hace | Lee el fichero. | Interpreta el significado y aplica el mapping. |
-| Entrada | El fichero (CSV, XML o JSON). | Un diccionario de la lista que devuelve `cargar`. |
+| Entrada | El fichero (CSV, XML o JSON). | Un diccionario del JSON que sirve el wrapper. |
 | Salida | `list[dict]` con **los mismos campos y valores** del origen. | Entidad del esquema global e incidencias. |
 | ¿Sabe qué es `_U`? | No: lo pasa tal cual. | Sí: es "sin dato". |
 | ¿Conoce el esquema global? | No. | Sí: contiene el mapping de su fuente. |
 
-Hay un extractor por fuente (`etl/extractors/`). Como `cargar` devuelve siempre una lista de diccionarios, el resto del proceso es igual venga el dato de un CSV, un XML o un JSON.
+Hay un extractor por fuente (`aplicacion/extractores/`). Como `cargar` devuelve siempre una lista de diccionarios, el resto del proceso es igual venga el dato de un CSV, un XML o un JSON.
 
-El **pipeline** (`etl/pipeline.py`) orquesta: `cargar` → detección de duplicados → `extraer` registro a registro → loader, y cuenta los resultados.
+El **pipeline** (`backend/app/aplicacion/cargar.py`) orquesta: `cargar` → detección de duplicados → `extraer` registro a registro → loader, y cuenta los resultados.
 
 ---
 
@@ -106,7 +106,7 @@ Seguimos un registro real de Catalunya, el número **540**.
 
 ### 5.2 El extractor de Catalunya carga el XML
 
-`CatalunyaExtractor.cargar` convierte el `<entitat>` en un diccionario **sin tocar los valores**:
+El Wrapper_CAT (`leer_catalunya`) convierte el `<entitat>` en un diccionario **sin tocar los valores**:
 
 ```json
 {"n_mero_registre": "540", "nom_de_l_entitat": "AssociacióLIVEMÈDIAperalesArtsiCulturesenXarxa",
@@ -123,7 +123,7 @@ La clave del registro es `540`. No hay otro con la misma clave, así que pasa al
 | Atributo global | Qué hace el extractor | Resultado | Incidencia |
 | --- | --- | --- | --- |
 | E.nombre | No tiene espacios: separación heurística | `Associació LIVEMÈDIAperales Artsi Culturesen Xarxa` | **aviso** (heurística, revisar) |
-| E.ambito | Constante para Catalunya | `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` | — |
+| E.ambito | Elegido por IA para Catalunya | Uno de los 12 ámbitos (por defecto `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA`) | — |
 | E.dirección | Separación heurística | `Centre Neàpolis Rambladel'Exposició 61-69` | **aviso** |
 | L.nombre | Busca "VilanovailaGeltrú" en la tabla del INE sin espacios ni tildes | `Vilanova i la Geltrú` (INE 08307) | **reparado** |
 | E.código_postal | `00800`: la provincia "00" no existe → se usa la del municipio (08) | `08800` | **reparado** |
@@ -215,15 +215,15 @@ El mapa necesita latitud y longitud, y cada fuente es distinta:
 | Fuente | Origen de las coordenadas | Resultado |
 | --- | --- | --- |
 | C. Valenciana | UTM ETRS89 huso 30 (EPSG:25830) → WGS84 (EPSG:4326) con `pyproj`, validando que caen dentro de la Comunitat | 100 % |
-| Canarias | Geocodificación de la dirección con Nominatim (OpenStreetMap) | 98 % |
-| Catalunya | Igual. Casi la mitad son aproximadas (centro del municipio), porque las direcciones llegan sin espacios | 100 % |
+| Canarias | Geocodificación de la dirección con Selenium sobre gps-coordinates.net | Ver el informe de la carga |
+| Catalunya | Igual. Muchas son aproximadas (centro del municipio), porque las direcciones llegan sin espacios | Ver el informe de la carga |
 
 Cómo funciona el geocodificador:
 
 1. Busca la **dirección** (calle + número + municipio + CP).
 2. Si no la encuentra, busca el **municipio** y lo marca como aproximado (aviso).
 3. **Rechaza los falsos positivos**: un resultado cuyo CP es de otra provincia, o una calle con el mismo nombre encontrada en **otro municipio** ("Fonollar 14, Barcelona" encontrada en Badalona).
-4. Respeta la política de Nominatim (1 petición/s y `User-Agent` identificativo) y **guarda cada respuesta en una caché** (`data/cache/geocode.json`). La primera carga completa tardó alrededor de una hora; con la caché versionada, las siguientes no hacen ninguna petición.
+4. Usa **Selenium** para manejar la web gps-coordinates.net como lo haría una persona, con una pausa entre búsquedas, y **guarda cada respuesta en una caché** (`data/cache/geocode_web.json`). La primera carga completa tarda horas; con la caché versionada, las siguientes no abren el navegador.
 
 El **código postal** que falta se obtiene del mismo servicio: de la dirección encontrada en Canarias y por geocodificación inversa de las coordenadas en Valencia.
 
@@ -231,7 +231,7 @@ El **código postal** que falta se obtiene del mismo servicio: de la dirección 
 
 ## 9. Cómo sabemos que funciona
 
-- **89 tests automáticos** (`python -m pytest -v`), sin red, que usan:
+- **118 tests automáticos** (`python -m pytest -v`), sin red, que usan:
   - registros **reales** de cada fuente, elegidos porque cada uno tiene un problema concreto;
   - registros rotos añadidos a propósito.
 - Los tests comprueban el mapping de cada atributo, el ámbito valor por valor, cada reparación, que el informe cuadra, que recargar no duplica ni cambia los códigos, y que el geocodificador descarta los falsos positivos.
@@ -247,7 +247,7 @@ Conviene decirlas antes de que las pregunten:
 - Los **nombres y direcciones de Catalunya** solo se separan de forma heurística ("Solidàriadel Vallès"), y por eso quedan como aviso.
 - Unas **630 coordenadas de CAN y CAT son aproximadas** (centro del municipio) y 16 de Canarias no se han podido situar.
 - **8 entidades de Canarias** tienen el municipio `_U`. Como su código no es el del INE, no se puede deducir, así que se quedan sin localidad (y, por tanto, sin provincia en el almacén).
-- El **ámbito de Catalunya** es constante: el origen no clasifica por colectivo.
+- El **ámbito de Catalunya** lo elige una IA a partir del nombre: puede equivocarse, y sin IA se usa el valor por defecto.
 - **2 municipios catalanes** ("BiguesiRiells", que se renombró en 2022) no están en la tabla del INE vigente.
 
 ---
@@ -259,7 +259,7 @@ pip install -r backend\requirements.txt
 cd backend
 python -m app.cli reiniciar                                          # vacía y carga las tres fuentes
 python -m app.cli cargar catalunya ..\data\pruebas\cat_errores.xml     # informe detallado de un fichero
-uvicorn app.main:app --reload                                        # web en http://127.0.0.1:8000, API en /docs
+python -m app.lanzador                                               # servicios + web en http://127.0.0.1:8000
 cd ..
 python -m pytest -v                                                  # tests
 ```

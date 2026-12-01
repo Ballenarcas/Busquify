@@ -20,9 +20,17 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{(DATA_DIR / 'warehouse' / 'busquify.db').as_posix()}"
     raw_data_dir: Path = DATA_DIR / "raw"
     warehouse_dir: Path = DATA_DIR / "warehouse"
-    coordinates_service_url: str | None = None
-    # Geocodificación (paso 4) con un scraper Selenium. GEOCODIFICACION_ACTIVA=false la desactiva (tests, cargas sin red):
-    # entonces solo se usa lo que ya esté en la caché.
+    # Servicios del diagrama de arquitectura (python -m app.lanzador los arranca todos).
+    conversor_url: str = "http://127.0.0.1:8100"
+    wrapper_urls: dict[str, str] = {
+        "canarias": "http://127.0.0.1:8101",
+        "catalunya": "http://127.0.0.1:8102",
+        "valenciana": "http://127.0.0.1:8103",
+    }
+    # Carpetas de las que un wrapper puede servir ficheros (además del dataset de data/raw).
+    wrapper_roots: list[Path] = [DATA_DIR / "raw", DATA_DIR / "demo", DATA_DIR / "pruebas"]
+    # Geocodificación con un scraper Selenium. GEOCODIFICACION_ACTIVA=false la desactiva (tests,
+    # cargas sin red): entonces solo se usa lo que ya esté en la caché.
     geocodificacion_activa: bool = True
     # Scraper Selenium sobre el visor de CartoCiudad: navegador 'chrome' (por defecto) o 'edge'.
     # GEOCODIFICADOR_HEADLESS=false abre la ventana del navegador (para verlo en la demo).

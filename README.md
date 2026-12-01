@@ -15,8 +15,8 @@ Base del proyecto de **Integración e Interoperabilidad (curso 2026-27)**. Imple
 backend/
   app/
     api/            Endpoints de salud, búsqueda, carga y geocodificación
-    etl/            Pipeline, loader, informe y extractores (uno por fuente + comun.py)
-    geo/            Conversión UTM -> WGS84 y geocodificador con caché
+    aplicacion/            Pipeline, loader, informe y extractores (uno por fuente + comun.py)
+    geo/            Conversión UTM -> WGS84 y geocodificador (Selenium sobre gps-coordinates.net) con caché
     cli.py          Reiniciar el almacén y cargar ficheros desde la terminal
     config.py       Configuración por variables de entorno
     db.py           Motor y sesión de SQLAlchemy
@@ -30,6 +30,7 @@ data/
   ref/              Tabla de municipios del INE (1-1-2026)
   cache/            Caché de geocodificación (versionada)
   pruebas/          Ficheros con errores a propósito para la demo
+  demo/             Los tres datasets de la demo (12 registros por fuente)
   warehouse/        Base de datos SQLite generada
 docs/
   esquemas/         Esquemas inferidos de las fuentes (XSD, JSON Schema, CSV)
@@ -43,16 +44,24 @@ docs/
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r backend\requirements.txt
-uvicorn app.main:app --reload --app-dir backend
+cd backend
+python -m app.lanzador        # conversor (8100), wrappers (8101-8103) y API + web (8000)
 ```
+
+Cada servicio del diagrama de arquitectura es un proceso con su API REST: los wrappers Wrapper_CAN,
+Wrapper_CAT y Wrapper_CV sirven los datos de cada fuente en JSON y el conversor de coordenadas
+geocodifica con Selenium. La arquitectura (servicios y capas de clean architecture) está en
+[`docs/arquitectura.md`](docs/arquitectura.md).
 
 - Interfaz: <http://127.0.0.1:8000>
 - Carga de datos: <http://127.0.0.1:8000/load.html>
 - Documentación de la API: <http://127.0.0.1:8000/docs>
 
-Copia `.env.example` a `.env` si necesitas cambiar la base de datos o configurar el servicio de coordenadas. En el primer arranque se cargan automáticamente los tres datasets incluidos en `data/raw/` si la base está vacía.
+Copia `.env.example` a `.env` si necesitas cambiar la base de datos o configurar el servicio de coordenadas. La app arranca con el almacén tal como esté: los datos se cargan desde la página de carga (casillas por fuente, botón Cargar) o con la CLI, y el botón «Borrar almacén de datos» lo vacía.
 
 ## Cargar datos desde la terminal
+
+Con los servicios en marcha (`python -m app.lanzador`), porque la CLI lee los datos a través de los wrappers:
 
 ```powershell
 cd backend
@@ -102,7 +111,7 @@ python -m pytest
 | Catalunya | XML | Registre d'organitzacions no governamentals per al desenvolupament (ONGD) | `data/raw/catalunya/Entitats_ONGD_pretty.xml` |
 | Comunitat Valenciana | CSV | Centros inclusivos de la Comunitat Valenciana | `data/raw/valenciana/entidades_CV.csv` |
 
-Los esquemas inferidos de cada fuente están en `docs/esquemas/`, las hojas de mapping en `docs/mappings/` y el código de cada mapping en `backend/app/etl/extractors/`.
+Los esquemas inferidos de cada fuente están en `docs/esquemas/`, las hojas de mapping en `docs/mappings/` y el código de cada mapping en `backend/app/aplicacion/extractores/`.
 
 ## Estado y siguientes pasos
 
@@ -117,6 +126,6 @@ Los esquemas inferidos de cada fuente están en `docs/esquemas/`, las hojas de m
 ## Notas
 
 - El almacén se crea automáticamente al arrancar (`data/warehouse/busquify.db`).
-- La conversión UTM usa `pyproj` o, si se configura `COORDINATES_SERVICE_URL`, un servicio HTTP externo.
+- La conversión UTM la hace el conversor de coordenadas (servicio HTTP) con `pyproj`.
 - Se versionan los tres datasets de referencia; los ficheros subidos por la API de carga se guardan en `data/raw/{fuente}/` pero no se versionan.
 - La caché de geocodificación (`data/cache/geocode_web.json`) sí se versiona: con ella, cargar los datasets no abre el navegador.

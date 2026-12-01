@@ -4,9 +4,9 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 
 > **Antes de la defensa, revisad estos puntos.** El código no coincide con lo que se decidió al principio, y es fácil que el profesor lo pregunte:
 >
-> 1. **Ámbito de Catalunya.** El código (`extractors/catalunya.py`, `AMBITO`) y `docs/esquema-global.md` asignan `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA`. La decisión inicial era `CULTURA_Y_DESARROLLO_COMUNITARIO`. Elegid uno y dejad igual el código, el mapping_CAT y la documentación.
-> 2. **Sin wrappers.** Por indicación del profesor se han eliminado: cada extractor carga su fichero con `cargar(path)`. Ver la respuesta 12.
-> 3. **Conversor UTM.** `geo/coordinates.py` usa `pyproj`, o un servicio HTTP externo si se configura `COORDINATES_SERVICE_URL`. No es una implementación propia de las fórmulas. Si se acordó hacerlo vosotros, preparad la respuesta 62.
+> 1. **Ámbito de Catalunya.** El código (`aplicacion/extractores/catalunya.py`, `AMBITO`) y `docs/esquema-global.md` asignan `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA`. La decisión inicial era `CULTURA_Y_DESARROLLO_COMUNITARIO`. Elegid uno y dejad igual el código, el mapping_CAT y la documentación.
+> 2. **Wrappers y conversor.** Se han implementado como servicios REST, siguiendo el diagrama de arquitectura del enunciado. Ver la respuesta 12.
+> 3. **Conversor UTM.** El conversor de coordenadas (servicio HTTP) usa `pyproj` (`backend/app/servicios/conversor/utm.py`). No es una implementación propia de las fórmulas. Si se acordó hacerlo vosotros, preparad la respuesta 62.
 
 ---
 
@@ -19,31 +19,31 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 
 ### 2. ¿Por qué un almacén y no consultar las fuentes en tiempo real?
 - **Respuesta:** Los datos se transforman y se guardan una vez, en la carga. Las búsquedas leen solo el almacén.
-- **Por qué:** Las fuentes son ficheros estáticos, sin API de consulta. La geocodificación es lenta (1 petición por segundo a Nominatim), así que no se puede hacer en cada búsqueda. Y la búsqueda unificada por localidad, provincia o ámbito necesita los datos ya homogéneos.
+- **Por qué:** Las fuentes son ficheros estáticos, sin API de consulta. La geocodificación es lenta (varios segundos por búsqueda con Selenium), así que no se puede hacer en cada búsqueda. Y la búsqueda unificada por localidad, provincia o ámbito necesita los datos ya homogéneos.
 - **Decisión:** Hacer la geocodificación en la carga, no al consultar (`docs/arquitectura.md`).
 
 ### 3. ¿Qué tecnologías habéis usado y por qué?
 - **Respuesta:** Python 3.11, FastAPI, SQLAlchemy 2, Pydantic, SQLite, httpx, pyproj y pytest. El frontend es HTML, CSS y JS sin build, con OpenLayers.
 - **Por qué:** Python tiene muy buen soporte para CSV, XML y JSON en la librería estándar. FastAPI genera Swagger automáticamente (`/docs`). SQLite no necesita servidor, lo que facilita la demo.
-- **Decisión:** Stack ligero, que se arranca con un solo `uvicorn app.main:app --app-dir backend`.
+- **Decisión:** Stack ligero: `python -m app.lanzador` arranca los cinco procesos (conversor, tres wrappers y API).
 
 ### 4. ¿Cuál es el flujo completo de una carga?
-- **Respuesta:** `run_pipeline` (en `etl/pipeline.py`) sigue estos pasos: (1) crea un registro en `cargas` con estado `en_curso`; (2) `extractor.cargar` lee el fichero como una lista de diccionarios; (3) `extractor.preparar` detecta duplicados; (4) `extractor.extraer` procesa cada registro; (5) `upsert_entidad` guarda cada entidad dentro de un savepoint; (6) se guardan los totales y las incidencias, y se persiste la caché de geocodificación.
+- **Respuesta:** El caso de uso `cargar_fuente` (en `backend/app/aplicacion/cargar.py`) sigue estos pasos: (1) el almacén crea un registro en `cargas` con estado `en_curso`; (2) el wrapper de la fuente sirve los registros por HTTP como lista de diccionarios; (3) `extractor.preparar` detecta duplicados; (4) `extractor.extraer` procesa cada registro; (5) el almacén guarda cada entidad dentro de un savepoint; (6) se guardan los totales y las incidencias. Solo usa puertos: no sabe de HTTP ni de SQLAlchemy.
 - **Por qué:** Cada paso tiene una sola responsabilidad y deja traza en el informe.
 - **Decisión:** Un pipeline común para las tres fuentes. Lo único que cambia por fuente es el extractor.
 
 ### 5. ¿Qué diferencia hay entre `cargar` y `extraer`?
-- **Respuesta:** `cargar` convierte CSV, XML o JSON en una lista de diccionarios sin interpretar los valores (`_U`, `zero@gva.es` o los textos sin espacios pasan tal cual). `extraer` es semántico: decide qué significa cada valor y lo mapea al esquema global. Los dos están en el extractor de cada fuente; no hay wrappers.
+- **Respuesta:** `cargar` convierte CSV, XML o JSON en una lista de diccionarios sin interpretar los valores (`_U`, `zero@gva.es` o los textos sin espacios pasan tal cual). `extraer` es semántico: decide qué significa cada valor y lo mapea al esquema global. La lectura la hace el wrapper de la fuente y el mapping, su extractor.
 - **Por qué:** Decidir que `_U` significa "sin dato" ya es interpretar, así que le toca a `extraer`. Leer y mapear por separado permite probar cada paso.
 - **Decisión:** La frontera está en "no se interpreta ningún valor en `cargar`".
 
 ### 6. ¿Por qué un extractor por fuente y no uno genérico configurable?
-- **Respuesta:** Hay `valenciana.py`, `canarias.py` y `catalunya.py`, que heredan de `Extractor` (`base.py`), y la lógica compartida está en `comun.py`.
+- **Respuesta:** Hay `valenciana.py`, `canarias.py` y `catalunya.py`, que heredan de `Extractor` (`base.py`), y la lógica compartida está en `dominio/normalizacion.py`.
 - **Por qué:** Cada fuente tiene reglas muy distintas: CAN fusiona subáreas, CAT restaura espacios y CV convierte UTM. Un transformador genérico acabaría lleno de casos especiales. Así, cada hoja de mapping (`docs/mappings/mapping_*.docx`) corresponde a un fichero de código.
 - **Decisión:** Patrón plantilla. `Extractor` define `cargar`, `clave`, `preparar` y `extraer`, y cada fuente implementa los suyos.
 
 ### 7. ¿Cómo añadiríais una cuarta fuente?
-- **Respuesta:** Se crea un extractor (una clase con `cargar`, `clave` y `extraer`), se registra en `extractors/__init__.py` y se añade la fuente a `FUENTES_SOPORTADAS`. El almacén, el loader, la API y el frontend no cambian.
+- **Respuesta:** Se crea un extractor (una clase con `cargar`, `clave` y `extraer`), se registra en `aplicacion/extractores/__init__.py` y se añade la fuente a `FUENTES_SOPORTADAS`. El almacén, el loader, la API y el frontend no cambian.
 - **Por qué:** El esquema global y el pipeline no dependen de la fuente.
 - **Decisión:** Hacer el sistema extensible por registro de clases, sin tocar el núcleo.
 
@@ -53,7 +53,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** "El pipeline nunca aborta por un registro": descarta lo irrecuperable, repara lo posible y deja traza de todo.
 
 ### 9. ¿Dónde está la configuración?
-- **Respuesta:** En `config.py`, con pydantic-settings, que lee `.env`. Las variables son `DATABASE_URL`, `GEOCODIFICACION_ACTIVA`, `NOMINATIM_URL`, `GEOCACHE_PATH`, `COORDINATES_SERVICE_URL` y `RAW_DATA_DIR`.
+- **Respuesta:** En `config.py`, con pydantic-settings, que lee `.env`. Las variables son `DATABASE_URL`, `GEOCODIFICACION_ACTIVA`, `GEOCODIFICADOR_NAVEGADOR`, `GEOCODIFICADOR_HEADLESS`, `GEOCACHE_PATH`, `COORDINATES_SERVICE_URL` y `RAW_DATA_DIR`.
 - **Por qué:** Así se puede cambiar de base de datos, desactivar la red para los tests o apuntar a otro servidor sin tocar el código.
 - **Decisión:** Configuración por variables de entorno (estilo 12-factor), con valores por defecto que funcionan sin `.env`.
 
@@ -67,15 +67,15 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ### 11. ¿Y los de Catalunya y Canarias?
 - **Respuesta:** `CatalunyaExtractor.cargar` parsea el XML con `ElementTree` y genera un diccionario por cada `<entitat>`, con las etiquetas hijas como claves. `CanariasExtractor.cargar` lee el JSON y solo comprueba que sea una lista de objetos; si no, lanza un `ValueError`.
 - **Por qué:** Las tres devuelven lo mismo (`list[dict]`), así el pipeline trata igual las tres fuentes.
-- **Decisión:** `cargar` es un método abstracto de `Extractor`: cada fuente está obligada a implementarlo.
+- **Decisión:** Cada wrapper tiene su lector en `servicios/wrappers/lectores.py`, y cada extractor implementa `extraer`.
 
-### 12. ¿Por qué no hay wrappers?
-- **Respuesta:** El profesor nos indicó que no eran necesarios y que bastaba con cargar los ficheros desde el extractor. Se eliminaron el paquete `wrappers/` y el endpoint `POST /api/wrappers/{fuente}`, y la lectura pasó a `Extractor.cargar`.
-- **Por qué:** Cada formato lo usa una sola fuente, así que una capa aparte que solo cambia de formato no aportaba reutilización y añadía código y un endpoint que mantener.
-- **Decisión:** Mantener dentro del extractor la separación entre leer (`cargar`, sin interpretar valores) e interpretar (`extraer`, el mapping).
+### 12. ¿Cómo son los wrappers?
+- **Respuesta:** Tres servicios REST (Wrapper_CAN, Wrapper_CAT y Wrapper_CV, `servicios/wrappers/`), cada uno con su «API de búsqueda» `GET /registros` que sirve en JSON paginado los registros de su fuente. Los de Canarias y Catalunya, fuentes sin coordenadas, piden las coordenadas al conversor de coordenadas por HTTP. El extractor recibe los registros por HTTP (`infraestructura/http.py`).
+- **Por qué:** Es la arquitectura del enunciado: cada fuente se envuelve en un servicio, así puede cambiar de formato o de ubicación sin tocar el back-end.
+- **Decisión:** El wrapper solo lee (transformación sintáctica, sin interpretar valores) y el extractor interpreta (mapping).
 
 ### 13. ¿Qué pasa si el fichero está mal formado?
-- **Respuesta:** `cargar` lanza una excepción (XML roto, JSON que no es lista…). `run_pipeline` la captura, la registra como incidencia de error y la carga queda `fallida`. Una fuente que no existe da `ValueError` en `get_extractor`.
+- **Respuesta:** El wrapper no puede leer el fichero (XML roto, JSON que no es lista…) y responde 422. `cargar_fuente` lo captura, la registra como incidencia de error y la carga queda `fallida`. Una fuente que no existe da `ValueError` en `get_extractor`.
 - **Por qué:** Un fichero ilegible no tiene registros recuperables. Hay que avisar, no inventar datos.
 - **Decisión:** Los errores de formato afectan a todo el fichero. Los errores de datos afectan a un solo registro.
 
@@ -127,7 +127,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** Hay una lista de rellenos por fuente, que se pasa a `comun.email(relleno=...)`.
 
 ### 23. ¿De dónde sale el código postal en CV?
-- **Respuesta:** El CSV no tiene CP. Si hay coordenadas válidas, se obtiene por geocodificación inversa (`/reverse` de Nominatim). Si no hay coordenadas, se geocodifica la dirección y se toma el CP del resultado. Un CP que no es de la provincia del registro se descarta.
+- **Respuesta:** El CSV no tiene CP. Si hay coordenadas válidas, se obtiene por geocodificación inversa (búsqueda inversa de gps-coordinates.net). Si no hay coordenadas, se geocodifica la dirección y se toma el CP del resultado. Un CP que no es de la provincia del registro se descarta.
 - **Por qué:** El CP es un campo de búsqueda del esquema global.
 - **Decisión:** El CP calculado se marca como aviso, porque no viene del origen, y se valida contra la provincia.
 
@@ -174,7 +174,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** La reparación se informa con el texto original y el resultado.
 
 ### 32. ¿De dónde salen las coordenadas y el CP de Canarias?
-- **Respuesta:** De la geocodificación con Nominatim, a partir de la dirección compuesta y el municipio. El CP solo se toma si se encontró la dirección exacta.
+- **Respuesta:** De la geocodificación con Selenium, a partir de la dirección compuesta y el municipio. El CP solo se toma si se encontró la dirección exacta.
 - **Por qué:** El origen no tiene ni coordenadas ni CP.
 - **Decisión:** Geocodificación web (decisión del grupo), y el CP del centro de un municipio no se usa.
 
@@ -211,9 +211,9 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** Validar el formato en `comun.codigo_postal` y la coherencia geográfica en cada extractor.
 
 ### 39. ¿Qué ámbito tienen las ONGD catalanas?
-- **Respuesta:** Una constante para todas. En el código actual es `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` (`AMBITO` en `catalunya.py`).
-- **Por qué:** El registre d'ONGD no trae ningún campo de sector o área, así que hay que asignar uno fijo.
-- **Decisión:** Ámbito constante para toda la fuente. *(Revisad el punto 1 del inicio: la decisión del grupo era `CULTURA_Y_DESARROLLO_COMUNITARIO`.)*
+- **Respuesta:** Lo elige una IA (Gemini por defecto, o Claude) entre los 12 ámbitos, a partir del nombre, la naturaleza jurídica y la web (`infraestructura/clasificador_ambito.py`). La respuesta está restringida a esos 12 valores y se comprueba al leerla.
+- **Por qué:** El registre d'ONGD no trae ningún campo de sector o área; una constante pondría a todas en el mismo ámbito.
+- **Decisión:** IA por lotes con caché (`data/cache/ambitos.json`), para que la recarga sea determinista y no llame a la IA. Sin clave o sin red: `VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA` con aviso.
 
 ### 40. ¿Qué va a la descripción en Catalunya?
 - **Respuesta:** `naturalesa` (Associació, Fundació, Delegació…), con los espacios restaurados mediante un diccionario cerrado (`NATURALESA`). Si aparece un valor nuevo, se usa la heurística.
@@ -280,27 +280,27 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ## 7. Geocodificación (9)
 
 ### 52. ¿Qué servicio de geocodificación usáis?
-- **Respuesta:** Nominatim (OpenStreetMap): `/search` para dirección → coordenadas y `/reverse` para coordenadas → CP. Está en `geo/geocoder.py`.
-- **Por qué:** Es gratuito, sin clave y con buena cobertura en España.
+- **Respuesta:** La web gps-coordinates.net manejada con **Selenium** (`ScraperGpsCoordinates`, en `backend/app/servicios/conversor/geocodificador.py`): escribe la dirección en el formulario y pulsa «Get GPS Coordinates»; para la inversa rellena latitud y longitud y pulsa «Get Address». La validación de los resultados y la caché están en la clase `Geocodificador`, en el mismo fichero.
+- **Por qué:** Es la técnica del material de apoyo de la asignatura; la web es gratuita y no necesita clave.
 - **Decisión:** Geocodificación web para CAN y CAT (decisión del grupo).
 
-### 53. ¿Cómo respetáis los límites de Nominatim?
-- **Respuesta:** Se hace como mucho una petición cada 1,1 s (con un lock y `time.monotonic`), con un User-Agent identificativo, y cada respuesta se guarda en la caché.
-- **Por qué:** Su política de uso exige como máximo 1 petición por segundo y un User-Agent identificable. Si no, bloquean la IP.
+### 53. ¿Cómo funciona el Selenium y cómo evitáis saturar la web?
+- **Respuesta:** Se abre un único navegador (Chrome por defecto, sin ventana salvo `GEOCODIFICADOR_HEADLESS=false`) y se reutiliza. Para cada búsqueda se escribe la dirección en `#address`, se pulsa el botón y se espera hasta 15 s a que la página rellene `#latitude`, `#longitude` y la dirección. Entre búsquedas hay una pausa de 1 s (con un lock y `time.monotonic`), y cada respuesta se guarda en la caché.
+- **Por qué:** La pausa evita saturar una web pública. El aviso de cookies tapa el formulario, así que se quita con JavaScript sin aceptar nada; y la web crea un mapa al cargar que rellena el formulario con un ejemplo, por eso se espera a que el formulario se estabilice antes de buscar.
 - **Decisión:** Una caché persistente y un único punto de acceso (`get_geocodificador`, singleton con `lru_cache`).
 
 ### 54. ¿Cómo funciona la caché?
-- **Respuesta:** Es un JSON en `data/cache/geocode.json`. La clave es el endpoint más los parámetros ordenados. Se guarda cada 25 consultas nuevas y al final de cada carga, aunque la carga falle, escribiendo primero en `.tmp` y renombrando después. También se cachean las respuestas vacías, pero no los errores de red.
+- **Respuesta:** Es un JSON en `data/cache/geocode_web.json`. La clave es `search|<texto>` o `reverse|<lat>,<lon>`. Se guarda cada 25 consultas nuevas y al final de cada carga, aunque la carga falle, escribiendo primero en `.tmp` y renombrando después. También se cachean las respuestas vacías, pero no los errores de red.
 - **Por qué:** Si no, la primera carga completa tarda muchísimo y cada recarga lo repetiría. La caché versionada hace que la demo no dependa de la red.
 - **Decisión:** Caché versionada en git y escritura atómica para no corromperla.
 
 ### 55. ¿Por qué no se cachean los errores de red?
-- **Respuesta:** Si falla `httpx` (timeout, 5xx), se devuelve `None` sin guardar nada, y se reintentará en la próxima carga.
+- **Respuesta:** Si falla el navegador o la red, se devuelve `None` sin guardar nada (y se abre otro navegador en la siguiente búsqueda), y se reintentará en la próxima carga.
 - **Por qué:** Un fallo temporal no debe quedar como "esta dirección no existe" para siempre.
 - **Decisión:** Distinguir "no encontrado" (se cachea) de "no se pudo preguntar" (no se cachea).
 
 ### 56. ¿Qué estrategia de búsqueda seguís?
-- **Respuesta:** Primero, una búsqueda estructurada con calle (vía y número, sin piso), municipio, CP y país. Si falla, una búsqueda libre de "municipio, provincia, España" con precisión de municipio (aproximada, con aviso). Sin municipio, se busca por CP.
+- **Respuesta:** Primero, "calle (vía y número, sin piso), CP municipio, provincia, España"; solo cuenta como dirección si el resultado trae CP (si la web no encuentra la calle devuelve el municipio sin CP). Si falla, "municipio, provincia, España" con precisión de municipio (aproximada, con aviso). Sin municipio, se busca por CP.
 - **Por qué:** La dirección exacta es mejor, y el municipio es un respaldo razonable para que la entidad salga en el mapa.
 - **Decisión:** Degradación progresiva de la precisión, indicada en el informe.
 
@@ -311,7 +311,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 
 ### 58. ¿Qué es la tolerancia de 3 km?
 - **Respuesta:** Si la calle se encuentra con otro nombre de ciudad (p. ej. "La Cuesta" en vez de "San Cristóbal de La Laguna", o "Lérida" en vez de "Lleida"), se acepta si está a 3 km o menos del centro del municipio (distancia haversine), con un aviso.
-- **Por qué:** Nominatim etiqueta muchas calles con el barrio o la entidad de población, no con el municipio. Sin esto se perdían direcciones buenas.
+- **Por qué:** La web etiqueta muchas calles con el barrio o la entidad de población, no con el municipio. Sin esto se perdían direcciones buenas.
 - **Decisión:** `DISTANCIA_MAX_KM = 3.0`, como compromiso entre aceptar barrios y rechazar homónimos.
 
 ### 59. ¿Cómo comparáis "La Laguna" con "San Cristóbal de La Laguna"?
@@ -322,7 +322,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ### 60. ¿Se puede cargar sin conexión a Internet?
 - **Respuesta:** Sí, con `GEOCODIFICACION_ACTIVA=false`: solo se usa la caché. Lo que no está en caché queda sin coordenadas, con aviso.
 - **Por qué:** Para los tests y la demo sin red.
-- **Decisión:** La red es opcional, y los tests nunca llaman a Nominatim.
+- **Decisión:** La red es opcional, y los tests nunca abren el navegador.
 
 ## 8. Coordenadas (5)
 
@@ -332,7 +332,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** Guardar todo en WGS84 en el almacén.
 
 ### 62. ¿Cómo convertís de UTM a WGS84?
-- **Respuesta:** `utm_to_wgs84(x, y, 30)` en `geo/coordinates.py`. Usa `pyproj.Transformer.from_crs(25830, 4326, always_xy=True)`, cacheado con `lru_cache`, o un servicio HTTP si se configura `COORDINATES_SERVICE_URL` (recibe `x`, `y` y `zone` y devuelve `latitud` y `longitud`).
+- **Respuesta:** `utm_to_wgs84(x, y, 30)` en `backend/app/servicios/conversor/utm.py`. Usa `pyproj.Transformer.from_crs(25830, 4326, always_xy=True)`, cacheado con `lru_cache`, o un servicio HTTP si se configura `COORDINATES_SERVICE_URL` (recibe `x`, `y` y `zone` y devuelve `latitud` y `longitud`).
 - **Por qué:** pyproj es la implementación de referencia de PROJ. La opción HTTP permite tener el conversor como un servicio aparte, como en el diagrama.
 - **Decisión:** Hacer el conversor intercambiable. *(Si se exige implementación propia, revisad el punto 3 del inicio: las fórmulas de Coticchia-Surace o Krüger, con a=6378137 y f=1/298.257222101 para GRS80, k0=0,9996, falso Este 500.000 m y meridiano central −3°.)*
 
@@ -480,7 +480,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** El formulario de carga usa el mismo pipeline que la CLI.
 
 ### 90. ¿Qué pasa al arrancar la aplicación por primera vez?
-- **Respuesta:** `lifespan` crea las tablas, aplica `migrate_schema` y, si la tabla de entidades está vacía, carga los tres datasets de `data/raw/`.
+- **Respuesta:** `lifespan` crea las tablas y aplica `migrate_schema`. No carga datos: el almacén se llena desde la página de carga (casillas por fuente) o con la CLI, y se vacía con «Borrar almacén de datos».
 - **Por qué:** La aplicación funciona nada más arrancarla, sin pasos manuales.
 - **Decisión:** Un *bootstrap* idempotente: solo se ejecuta si la tabla está vacía.
 
@@ -491,7 +491,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Por qué:** Cubren cada capa por separado y también el flujo completo.
 - **Decisión:** Fixtures con registros reales de cada fuente más errores añadidos a propósito.
 
-### 92. ¿Cómo evitáis que los tests llamen a Nominatim o ensucien la base real?
+### 92. ¿Cómo evitáis que los tests abran el navegador o ensucien la base real?
 - **Respuesta:** `conftest.py` pone `GEOCODIFICACION_ACTIVA=false`, una caché vacía temporal, `DATABASE_URL` hacia una base temporal y `RAW_DATA_DIR` vacío. Las sesiones usan SQLite en memoria.
 - **Por qué:** Los tests tienen que ser rápidos, reproducibles y no depender de la red.
 - **Decisión:** Aislar los tests mediante variables de entorno.
@@ -507,16 +507,16 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** Ficheros pequeños, para que la carga y su informe se lean en pantalla.
 
 ### 95. Si el profesor os da un fichero con un error nuevo, ¿qué haríais?
-- **Respuesta:** Cargarlo con la CLI y leer el informe. Si el error no se detecta, añadir la regla en `comun.py` (si es compartida) o en el extractor, con su test, y volver a cargar. El *upsert* actualiza los registros sin duplicar.
+- **Respuesta:** Cargarlo con la CLI y leer el informe. Si el error no se detecta, añadir la regla en `dominio/normalizacion.py` (si es compartida) o en el extractor, con su test, y volver a cargar. El *upsert* actualiza los registros sin duplicar.
 - **Por qué:** Las reglas están centralizadas y probadas, así que añadir una es local.
 - **Decisión:** Cada reparación nueva lleva su caso en `test_comun` o en el test del extractor.
 
 ## 14. Alternativas y mejoras (5)
 
 ### 96. ¿Por qué no usar Google Maps u otro geocodificador?
-- **Respuesta:** Google necesita una clave y facturación, y sus condiciones limitan almacenar los resultados. Nominatim es libre y permite cachear.
+- **Respuesta:** Google necesita una clave y facturación, y sus condiciones limitan almacenar los resultados. La API de Nominatim sería más rápida y estable que Selenium, pero se sigue la técnica del material de apoyo (automatizar una web con Selenium).
 - **Por qué:** Necesitamos guardar las coordenadas en el almacén.
-- **Decisión:** Nominatim, con el inconveniente de 1 petición por segundo, que se compensa con la caché.
+- **Decisión:** Selenium sobre gps-coordinates.net, con el inconveniente de la lentitud y de depender del HTML de la web, que se compensan con la caché.
 
 ### 97. ¿Por qué no usar Pandas?
 - **Respuesta:** Se procesa registro a registro con la librería estándar (`csv`, `xml.etree`, `json`).
@@ -524,7 +524,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** Librería estándar en los extractores.
 
 ### 98. ¿Qué limitaciones conocéis?
-- **Respuesta:** La separación de palabras de CAT es heurística (no separa preposiciones). No se resuelven duplicados entre fuentes. La carga del CSV no detecta otro separador ni otra codificación. La primera geocodificación sin caché es lenta. Y el ámbito de CAT es una constante.
+- **Respuesta:** La separación de palabras de CAT es heurística (no separa preposiciones). No se resuelven duplicados entre fuentes. La carga del CSV no detecta otro separador ni otra codificación. La primera geocodificación sin caché es lenta. Y el ámbito de CAT depende de lo que deduce la IA del nombre.
 - **Por qué:** Son compromisos conscientes que quedan indicados como aviso en el informe.
 - **Decisión:** Documentar las limitaciones en lugar de ocultarlas.
 

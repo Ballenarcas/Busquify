@@ -1,56 +1,90 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-radius="soft">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Busquify - Carga de datos</title>
-  <link rel="stylesheet" href="css/styles.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Busquify · Carga del almacén de datos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..700&family=Figtree:wght@400..600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css?v=6">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/">Busquify<span>Buscador de entidades</span></a>
-    <nav>
+    <a class="skip" href="#load-form">Saltar al formulario</a>
+    <a class="brand" href="/">
+      <svg class="brand__mark" viewBox="0 0 28 28" aria-hidden="true">
+        <circle cx="14" cy="14" r="13" fill="#5c6b54"/>
+        <circle cx="14" cy="12" r="5" fill="none" stroke="#eeecea" stroke-width="2.4"/>
+        <path d="M14 17v5" stroke="#eeecea" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+      Busquify
+    </a>
+    <nav aria-label="Principal">
       <a href="/">Búsqueda</a>
-      <a class="active" href="/load.html">Carga de datos</a>
+      <a href="/load.html" aria-current="page">Carga</a>
       <a href="/docs" target="_blank" rel="noopener">API</a>
     </nav>
   </header>
 
   <main class="layout single">
-    <section class="panel">
-      <h1>Cargar un dataset</h1>
-      <p class="hint">Sube el fichero original de cada administración. El pipeline ETL valida, repara e informa de las incidencias.</p>
-      <form id="load-form" class="search-form">
-        <label>
-          Fuente
-          <select name="fuente" required>
-            <option value="canarias">Canarias (JSON)</option>
-            <option value="catalunya">Catalunya (XML)</option>
-            <option value="valenciana">Comunitat Valenciana (CSV)</option>
-          </select>
-        </label>
-        <label>
-          Fichero
-          <input type="file" name="file" required>
-        </label>
+    <section class="panel" aria-labelledby="titulo">
+      <h1 id="titulo">Carga del almacén de datos</h1>
+      <p class="hint">Elige las fuentes y pulsa Cargar: el extractor de cada una lee su dataset, lo valida, repara lo que puede y lo guarda en el almacén con su informe de incidencias.</p>
+
+      <form id="sources-form" class="search-form">
+        <fieldset class="sources">
+          <legend class="field">Seleccione fuente</legend>
+          <label class="check"><input type="checkbox" id="todas"> Seleccionar todas</label>
+          <label class="check"><input type="checkbox" name="fuente" value="catalunya"> Catalunya</label>
+          <label class="check"><input type="checkbox" name="fuente" value="valenciana"> Comunitat Valenciana</label>
+          <label class="check"><input type="checkbox" name="fuente" value="canarias"> Canarias</label>
+        </fieldset>
         <div class="actions">
-          <button type="submit">Procesar</button>
+          <button type="submit" class="btn">Cargar</button>
+          <button type="reset" class="btn btn--secondary">Cancelar</button>
+          <button type="button" id="borrar" class="btn btn--danger">Borrar almacén de datos</button>
         </div>
       </form>
-      <p id="load-status" class="status"></p>
-      <h2>Informe de la última carga</h2>
-      <pre id="load-report" class="report">Sin datos.</pre>
+
+      <details class="upload">
+        <summary>Cargar un fichero nuevo de una fuente</summary>
+        <form id="load-form" class="search-form">
+          <label class="field">
+            Fuente
+            <select name="fuente" required>
+              <option value="canarias">Canarias (JSON)</option>
+              <option value="catalunya">Catalunya (XML)</option>
+              <option value="valenciana">Comunitat Valenciana (CSV)</option>
+            </select>
+          </label>
+          <label class="field">
+            Fichero
+            <input type="file" name="file" accept=".json,.xml,.csv" required>
+          </label>
+          <div class="actions">
+            <button type="submit" class="btn btn--secondary">Subir y cargar</button>
+          </div>
+        </form>
+      </details>
+
+      <p id="load-status" class="status" role="status"></p>
+
+      <h2>Resultados de la carga</h2>
+      <div id="load-report">
+        <p class="empty">Todavía no se ha cargado nada en esta sesión.</p>
+      </div>
     </section>
 
-    <section class="panel">
-      <h2>Historial de cargas</h2>
+    <section class="panel" aria-labelledby="historial">
+      <h2 id="historial">Historial de cargas</h2>
       <ul id="runs" class="results">
-        <li class="empty">Cargando...</li>
+        <li class="empty">Cargando…</li>
       </ul>
     </section>
   </main>
 
-  <script src="js/api.js"></script>
-  <script src="js/load.js"></script>
+  <script src="js/api.js?v=6"></script>
+  <script src="js/load.js?v=6"></script>
 </body>
 </html>

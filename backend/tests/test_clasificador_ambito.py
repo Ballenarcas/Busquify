@@ -4,11 +4,10 @@ import json
 
 from sqlalchemy import select
 
-from app.etl.clasificador_ambito import ClasificadorAmbito
-from app.etl.extractors import catalunya
-from app.etl.extractors.comun import AMBITOS
-from app.etl.pipeline import run_pipeline
-from app.models import Entidad
+from app.infraestructura.clasificador_ambito import ClasificadorAmbito
+from app.dominio.normalizacion import AMBITOS
+from app.composicion import cargar
+from app.infraestructura.persistencia.modelos import Entidad
 from conftest import FIXTURES
 
 
@@ -36,8 +35,7 @@ def _clasificador(tmp_path, cliente):
 
 
 def _cargar(sesion, monkeypatch, clasificador):
-    monkeypatch.setattr(catalunya, "get_clasificador", lambda: clasificador)
-    informe = run_pipeline(sesion, "catalunya", FIXTURES / "catalunya.xml")
+    informe = cargar(sesion, "catalunya", FIXTURES / "catalunya.xml", clasificador=clasificador)
     return informe, {e.source_id: e for e in sesion.scalars(select(Entidad))}
 
 
@@ -69,7 +67,7 @@ def test_fallo_de_la_api_usa_el_por_defecto(sesion, monkeypatch, tmp_path) -> No
 
 
 def test_gemini_peticion_y_respuesta(monkeypatch) -> None:
-    from app.etl import clasificador_ambito as ca
+    from app.infraestructura import clasificador_ambito as ca
 
     enviado = {}
 
@@ -89,6 +87,6 @@ def test_gemini_peticion_y_respuesta(monkeypatch) -> None:
 
 
 def test_sin_clave_no_hay_cliente() -> None:
-    from app.etl.clasificador_ambito import crear_cliente
+    from app.infraestructura.clasificador_ambito import crear_cliente
 
     assert crear_cliente(None, None) is None

@@ -5,8 +5,13 @@ Desde la carpeta backend/:
     python -m app.cli cargar <fuente> <fichero> Carga un fichero e imprime su informe (p. ej. los de data/pruebas/)
     python -m app.cli entrega [--zip M11-XX]    Ficheros de la entrega 1: por cada fuente, BD vacía + carga +
                                                 Informe_XXX.txt y Datos_XXX.txt/.xlsx en la carpeta entrega1/
+    python -m app.cli exportar <fuente> <fichero> <carpeta>
+                                                Carga el fichero en una BD vacía nueva y escribe en <carpeta>
+                                                Informe_XXX.txt y Datos_XXX.txt (instrucciones PostDemo)
 
-Con GEOCODIFICACION_ACTIVA=false no se abre el navegador del scraper Selenium (solo se usa la caché).
+Necesita los servicios en marcha (python -m app.lanzador): los wrappers sirven los datos y el
+conversor las coordenadas. Con GEOCODIFICACION_ACTIVA=false no se abre el navegador de Selenium
+(solo se usa la caché).
 """
 
 import argparse
@@ -14,17 +19,16 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from .config import BASE_DIR, get_settings
-from .db import Base, SessionLocal, engine, migrate_schema
-from .etl.pipeline import FUENTES_SOPORTADAS, run_pipeline
-from .entrega import SIGLAS, comprimir, exportar
-from .etl.report import PipelineReport
+from . import composicion
+from .aplicacion.cargar import FUENTES_SOPORTADAS
+from .config import get_settings
+from .dominio.informe import PipelineReport
+from .infraestructura.persistencia import modelos  # noqa: F401 - registra las tablas
+from .infraestructura.persistencia.db import Base, SessionLocal, engine, migrate_schema
+from .servicios.wrappers import DATASETS
+from .config import BASE_DIR
+from .entrega import SIGLAS, comprimir, exportar as exportar_entrega
 
-DATASETS = {
-    "canarias": "canarias/datos-abiertos-csv-segundo-trimestre26.json",
-    "catalunya": "catalunya/Entitats_ONGD_pretty.xml",
-    "valenciana": "valenciana/entidades_CV.csv",
-}
 
 
 def imprimir(informe: PipelineReport, detalle: bool) -> None:
@@ -58,13 +62,13 @@ def reiniciar(detalle: bool) -> None:
             if not ruta.is_file():
                 print(f"\n!!! No existe {ruta}: se salta {fuente}")
                 continue
-            imprimir(run_pipeline(sesion, fuente, ruta), detalle)
+            imprimir(composicion.cargar(sesion, fuente), detalle)  # el wrapper sirve su dataset
 
 
 def cargar(fuente: str, fichero: Path) -> None:
     with SessionLocal() as sesion:
         Base.metadata.create_all(bind=engine)
-        imprimir(run_pipeline(sesion, fuente, fichero), detalle=True)
+        imprimir(composicion.cargar(sesion, fuente, fichero), detalle=True)
 
 
 def entrega(fuentes: list[str], salida: Path, zip_nombre: str | None) -> None:
@@ -81,9 +85,9 @@ def entrega(fuentes: list[str], salida: Path, zip_nombre: str | None) -> None:
             continue
         vaciar_almacen()
         with SessionLocal() as sesion:
-            informe = run_pipeline(sesion, fuente, ruta)
+            informe = composicion.cargar(sesion, fuente, ruta)
             imprimir(informe, detalle=False)
-            rutas = exportar(sesion, informe, salida)
+            rutas = exportar_entrega(sesion, informe, salida)
         generados += rutas
         print("    -> " + ", ".join(r.name for r in rutas))
     if zip_nombre and generados:
@@ -106,6 +110,10 @@ def main() -> None:
     p.add_argument("--fuentes", nargs="+", choices=list(SIGLAS), default=["valenciana", "canarias", "catalunya"])
     p.add_argument("--salida", type=Path, default=BASE_DIR / "entrega1", help="carpeta de salida")
     p.add_argument("--zip", dest="zip_nombre", metavar="NOMBRE", help="crea también NOMBRE.zip (p. ej. M11-03)")
+    p = sub.add_parser("exportar", help="BD vacía + carga + Informe_XXX.txt y Datos_XXX.txt")
+    p.add_argument("fuente", choices=FUENTES_SOPORTADAS)
+    p.add_argument("fichero", type=Path)
+    p.add_argument("carpeta", type=Path)
     args = parser.parse_args()
 
     if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
@@ -114,6 +122,9 @@ def main() -> None:
         reiniciar(args.detalle)
     elif args.orden == "entrega":
         entrega(args.fuentes, args.salida, args.zip_nombre)
+    elif args.orden == "exportar":
+        from .interfaces.exportar import exportar
+        imprimir(exportar(args.fuente, args.fichero, args.carpeta), detalle=False)
     else:
         cargar(args.fuente, args.fichero)
 

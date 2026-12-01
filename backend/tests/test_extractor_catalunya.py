@@ -3,14 +3,14 @@
 import pytest
 from sqlalchemy import select
 
-from app.etl.pipeline import run_pipeline
-from app.models import Entidad
+from app.composicion import cargar
+from app.infraestructura.persistencia.modelos import Entidad
 from conftest import FIXTURES
 
 
 @pytest.fixture
 def carga(sesion):
-    informe = run_pipeline(sesion, "catalunya", FIXTURES / "catalunya.xml")
+    informe = cargar(sesion, "catalunya", FIXTURES / "catalunya.xml")
     entidades = {e.source_id: e for e in sesion.scalars(select(Entidad))}
     return informe, entidades
 
@@ -79,3 +79,15 @@ def test_sin_nombre_es_error(carga) -> None:
     informe, e = carga
     assert "9999" not in e
     assert ("error", "nombre") in incidencias(informe, "9999")
+
+
+def test_cp_de_otra_provincia_catalana_se_corrige_con_la_del_municipio() -> None:
+    """Quepo (dataset de la demo): municipio Barcelona (INE 08019) con CP '17012', de Girona."""
+    from app.aplicacion.extractores.catalunya import CatalunyaExtractor
+    from app.dominio import normalizacion as comun
+    from app.dominio.informe import PipelineReport
+
+    informe = PipelineReport("catalunya", "test")
+    cp = CatalunyaExtractor._codigo_postal("17012", "08019", comun.Incidencias(informe, "324"))
+    assert cp == "08012"
+    assert [(i.severidad, i.campo) for i in informe.incidencias] == [("reparado", "codigo_postal")]

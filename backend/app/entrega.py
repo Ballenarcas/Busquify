@@ -18,8 +18,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Entidad, Localidad, Provincia
-from .etl.report import Incidencia, PipelineReport, ResultadoRegistro
+from .infraestructura.persistencia.modelos import Entidad, Localidad, Provincia
+from .dominio.informe import Incidencia, PipelineReport, ResultadoRegistro
 
 SIGLAS = {"valenciana": "CV", "canarias": "CAN", "catalunya": "CAT"}
 NOMBRES = {"valenciana": "Comunitat Valenciana", "canarias": "Canarias", "catalunya": "Catalunya"}

@@ -3,8 +3,8 @@
 import pytest
 
 from app.entrega import exportar, separar_error_accion
-from app.etl.pipeline import run_pipeline
-from app.etl.report import Incidencia
+from app.composicion import cargar as run_pipeline
+from app.dominio.informe import Incidencia
 from conftest import FIXTURES
 
 FICHEROS = {"canarias": ("canarias.json", "CAN"), "catalunya": ("catalunya.xml", "CAT"),
