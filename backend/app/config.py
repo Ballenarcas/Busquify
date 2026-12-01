@@ -20,7 +20,31 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{(DATA_DIR / 'warehouse' / 'busquify.db').as_posix()}"
     raw_data_dir: Path = DATA_DIR / "raw"
     warehouse_dir: Path = DATA_DIR / "warehouse"
-    coordinates_service_url: str | None = None
+    # Servicios del diagrama de arquitectura (python -m app.lanzador los arranca todos).
+    conversor_url: str = "http://127.0.0.1:8100"
+    wrapper_urls: dict[str, str] = {
+        "canarias": "http://127.0.0.1:8101",
+        "catalunya": "http://127.0.0.1:8102",
+        "valenciana": "http://127.0.0.1:8103",
+    }
+    # Carpetas de las que un wrapper puede servir ficheros (además del dataset de data/raw).
+    wrapper_roots: list[Path] = [DATA_DIR / "raw", DATA_DIR / "demo", DATA_DIR / "pruebas"]
+    # Geocodificación con un scraper Selenium. GEOCODIFICACION_ACTIVA=false la desactiva (tests,
+    # cargas sin red): entonces solo se usa lo que ya esté en la caché.
+    geocodificacion_activa: bool = True
+    # Scraper Selenium sobre el visor de CartoCiudad: navegador 'chrome' (por defecto) o 'edge'.
+    # GEOCODIFICADOR_HEADLESS=false abre la ventana del navegador (para verlo en la demo).
+    geocodificador_navegador: str = "chrome"
+    geocodificador_headless: bool = True
+    geocache_path: Path = DATA_DIR / "cache" / "geocode_web.json"
+    # Clasificación del ámbito de las entidades de Catalunya con IA (Gemini, con GEMINI_API_KEY).
+    # Sin clave o con CLASIFICACION_IA_ACTIVA=false se usa el ámbito por defecto (o el que ya
+    # esté en la caché).
+    gemini_api_key: str | None = None
+    clasificacion_ia_activa: bool = True
+    clasificacion_ia_modelo: str | None = None  # None: gemini-3.5-flash
+    ambito_por_defecto_cat: str = "VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA"
+    ambitos_cache_path: Path = DATA_DIR / "cache" / "ambitos.json"
     cors_origins: list[str] = ["*"]
 
     @property

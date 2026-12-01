@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "busquify/esquemas/canarias.schema.json",
+  "title": "Registro Regional de Entidades Colaboradoras en la prestación de servicios sociales (Canarias)",
+  "description": "Esquema inferido de datos-abiertos-csv-segundo-trimestre26.json (810 registros). Es DESCRIPTIVO: valida el fichero tal y como llega. El valor \"_U\" significa 'desconocido' y aparece en lugar de null. Todos los campos son cadenas.",
+  "type": "array",
+  "items": { "$ref": "#/$defs/entidad" },
+  "$defs": {
+    "texto": { "type": "string" },
+    "textoOU": {
+      "type": "string",
+      "description": "Cadena o \"_U\" (desconocido)."
+    },
+    "entidad": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nif", "denominacion", "numero_registro",
+        "direccion_tipo_via", "direccion_nombre_via", "direccion_numero", "direccion_complemento",
+        "direccion_provincia_id", "direccion_provincia_nombre",
+        "direccion_municipio_id", "direccion_municipio_nombre",
+        "direccion_isla_id", "direccion_isla_nombre",
+        "telefono_1", "telefono_2", "pagina_web",
+        "area_id", "area_nombre", "subarea_id", "subarea_nombre"
+      ],
+      "properties": {
+        "nif": {
+          "type": "string", "pattern": "^[A-Z][0-9]{7}[A-Z0-9]$",
+          "description": "NIF de la entidad. 51 NIF aparecen más de una vez."
+        },
+        "denominacion": { "type": "string", "minLength": 1, "description": "Nombre de la entidad." },
+        "numero_registro": {
+          "type": "string", "pattern": "^ERE[0-9]{4}(CA|TF|GC)[0-9]{5}$",
+          "description": "Nº de inscripción: ERE + año + oficina + secuencial. ANOMALÍA: 49 valores repetidos (61 filas extra) = misma entidad inscrita en varias subáreas."
+        },
+        "direccion_tipo_via": {
+          "type": "string", "maxLength": 5,
+          "description": "Tipo de vía abreviado (Calle, Avda, Ctra, Plaza, Cmno, Urb, Rbla, Psaje…). ANOMALÍA: 49 registros con un espacio en blanco."
+        },
+        "direccion_nombre_via": {
+          "type": "string",
+          "description": "Nombre de la vía. A veces repite el tipo de vía y el número (\"Avenida De Escaleritas 64\")."
+        },
+        "direccion_numero": { "type": "string", "description": "Número de la vía." },
+        "direccion_complemento": { "$ref": "#/$defs/textoOU", "description": "Piso, puerta… \"_U\" en 488 registros." },
+        "direccion_provincia_id": {
+          "type": "string", "pattern": "^([0-9]{2}|_U)$",
+          "description": "Código INE de provincia. 35 y 38 son Canarias; 31 registros tienen sede en otras provincias. \"_U\" en 8 registros."
+        },
+        "direccion_provincia_nombre": { "$ref": "#/$defs/textoOU", "description": "Nombre de provincia (sin tildes: \"Cadiz\")." },
+        "direccion_municipio_id": {
+          "type": "string", "pattern": "^[0-9]{5}$",
+          "description": "Código de municipio de 5 dígitos con una numeración PROPIA de la fuente: NO es el código INE (35001 = Las Palmas de Gran Canaria; en el INE, 35001 es Agaete). Sus 2 primeros dígitos sí son la provincia. Siempre informado, incluso cuando la provincia es \"_U\"."
+        },
+        "direccion_municipio_nombre": {
+          "$ref": "#/$defs/textoOU",
+          "description": "Nombre del municipio, con el artículo pospuesto al estilo INE: \"Palmas de Gran Canaria (Las)\"."
+        },
+        "direccion_isla_id": { "type": "string", "pattern": "^([A-Z]{1,2}|_U)$" },
+        "direccion_isla_nombre": { "$ref": "#/$defs/textoOU" },
+        "telefono_1": {
+          "type": "string",
+          "description": "Teléfono con prefijo de país entre paréntesis: \"(34)928414484\". Algunos con longitud incorrecta."
+        },
+        "telefono_2": { "$ref": "#/$defs/textoOU", "description": "\"_U\" en 625 registros." },
+        "pagina_web": {
+          "$ref": "#/$defs/textoOU",
+          "description": "\"_U\" en 619. Mezcla URL con y sin esquema; alguna sin punto tras www (\"wwwadepsi.org\")."
+        },
+        "area_id": {
+          "type": "string",
+          "enum": ["01", "02", "03", "04", "05", "06", "07", "08", "09"],
+          "description": "01 Menores Y Juventud, 02 Tercera Edad, 03 Discapacidad, 04 Drogodependencia, 05 Mujer, 06 Exclusión Social, 07 Centros Ocupacionales, 08 Varios, 09 Voluntariado."
+        },
+        "area_nombre": {
+          "type": "string",
+          "enum": ["Menores Y Juventud", "Tercera Edad", "Discapacidad", "Drogodependencia", "Mujer",
+                   "Exclusión Social", "Centros Ocupacionales", "Varios", "Voluntariado"]
+        },
+        "subarea_id": {
+          "type": "string", "pattern": "^([A-I]|[1-7]|_U)$",
+          "description": "Solo en áreas 08 (letras A–I) y 09 (números 1–7). \"_U\" en el resto."
+        },
+        "subarea_nombre": { "$ref": "#/$defs/textoOU" }
+      }
+    }
+  }
+}

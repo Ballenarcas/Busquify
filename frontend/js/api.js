@@ -14,3 +14,25 @@ async function apiRequest(path, options = {}) {
   }
   return body;
 }
+
+// Nombres legibles para la interfaz (en la base se guardan los valores de la enumeración).
+const AMBITO_NOMBRE = {
+  MAYORES: "Mayores",
+  DISCAPACIDAD: "Discapacidad",
+  SALUD_MENTAL: "Salud mental",
+  INFANCIA_Y_JUVENTUD: "Infancia y juventud",
+  MUJER: "Mujer",
+  MIGRACION: "Migración",
+  INCLUSION_SOCIAL: "Inclusión social",
+  EDUCACION_Y_FORMACION: "Educación y formación",
+  EMPLEO_E_INSERCION_LABORAL: "Empleo e inserción laboral",
+  SALUD_Y_ATENCION_SOCIOSANITARIA: "Salud y atención sociosanitaria",
+  VOLUNTARIADO_Y_PARTICIPACION_COMUNITARIA: "Voluntariado y participación comunitaria",
+  CULTURA_Y_DESARROLLO_COMUNITARIO: "Cultura y desarrollo comunitario",
+};
+
+const FUENTE_NOMBRE = {
+  canarias: "Canarias",
+  catalunya: "Catalunya",
+  valenciana: "Comunitat Valenciana",
+};

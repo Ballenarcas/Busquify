@@ -39,10 +39,19 @@ async function renderResults(payload) {
     title.textContent = item.nombre;
     card.appendChild(title);
 
-    const meta = document.createElement("p");
-    meta.className = "meta";
-    meta.textContent = [item.ambito, item.fuente].filter(Boolean).join(" · ");
-    card.appendChild(meta);
+    const tags = document.createElement("div");
+    tags.className = "tags";
+    for (const [texto, clase] of [
+      [AMBITO_NOMBRE[item.ambito] || item.ambito, "tag tag--ambito"],
+      [FUENTE_NOMBRE[item.fuente] || item.fuente, "tag"],
+    ]) {
+      if (!texto) continue;
+      const tag = document.createElement("span");
+      tag.className = clase;
+      tag.textContent = texto;
+      tags.appendChild(tag);
+    }
+    card.appendChild(tags);
 
     const address = buildAddress(item);
     if (address) {
@@ -61,7 +70,7 @@ async function renderResults(payload) {
 
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "link-button";
+    button.className = "link";
     button.textContent = "Ver en el mapa";
     button.addEventListener("click", async () => {
       button.disabled = true;
@@ -87,7 +96,8 @@ async function renderResults(payload) {
 
 searchForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  searchStatus.textContent = "Buscando...";
+  busquedaActiva = true;
+  searchStatus.textContent = "Buscando…";
   try {
     const payload = await apiRequest(`/search?${buildSearchParams()}`);
     await renderResults(payload);
@@ -97,8 +107,19 @@ searchForm.addEventListener("submit", async (event) => {
   }
 });
 
+let busquedaActiva = false;
+const MENSAJE_INICIAL = "Introduce un filtro y pulsa Buscar entidades, o mueve el mapa.";
+
 searchForm.addEventListener("reset", () => {
-  searchStatus.textContent = "Introduce filtros y pulsa Buscar.";
+  busquedaActiva = false;
+  searchStatus.textContent = MENSAJE_INICIAL;
   resultsElement.innerHTML = "";
-  window.BusquifyMap.showEntities([]);
+  window.BusquifyMap.explorarZona();
+});
+
+// Sin búsqueda activa, el estado cuenta las entidades de la zona visible del mapa.
+window.addEventListener("busquify:zona", (event) => {
+  if (busquedaActiva) return;
+  const n = event.detail;
+  searchStatus.textContent = `${n} ${n === 1 ? "entidad" : "entidades"} en la zona visible del mapa. Usa los filtros para buscar.`;
 });
