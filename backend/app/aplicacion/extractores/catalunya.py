@@ -101,8 +101,7 @@ class CatalunyaExtractor(Extractor):
 
         # E.longitud, E.latitud: el origen no los tiene -> geocodificación
         latitud, longitud, cp_geo = self.coordenadas_del_wrapper(inc, registro, localidad_nombre)
-        # El CP del origen se comprueba con el de CartoCiudad para la dirección (hay CP erróneos):
-        # el de CartoCiudad siempre manda.
+        # El CP del origen (validado arriba) manda; el de la geocodificación solo cubre su ausencia.
         cp = comun.comprobar_codigo_postal(inc, cp, cp_geo)
         if cp and not provincia_codigo:
             provincia_codigo = cp[:2]

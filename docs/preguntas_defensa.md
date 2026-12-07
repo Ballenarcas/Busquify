@@ -285,7 +285,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 - **Decisión:** Geocodificación web para CAN y CAT (decisión del grupo).
 
 ### 53. ¿Cómo funciona el Selenium y cómo evitáis saturar la web?
-- **Respuesta:** Se abre un único navegador (Chrome por defecto, o Edge; sin ventana salvo `GEOCODIFICADOR_HEADLESS=false`) y se reutiliza. Para cada búsqueda se escribe la dirección en el buscador del visor, se pulsa el candidato y se espera hasta 15 s a que llegue la respuesta interna, que se lee del registro de red del navegador. Entre búsquedas hay una pausa de 1 s (con un lock y `time.monotonic`), y cada respuesta se guarda en la caché.
+- **Respuesta:** Se abre un único navegador (Chrome por defecto, o Edge; sin ventana salvo `GEOCODIFICADOR_HEADLESS=false`) y se reutiliza. Para cada búsqueda se escribe la dirección en el buscador del visor, se espera a que la lista de candidatos de la pantalla deje de cambiar, se pulsa el del municipio buscado y se leen las coordenadas del globo que el visor dibuja en el mapa (hasta 15 s). Si es un municipio, se usa la herramienta "Obtener dirección en un punto del mapa" sobre el centro del mapa. El CP, que el visor no muestra, sale de la inversa en gps-coordinates.net. Entre búsquedas hay una pausa de 1 s (con un lock y `time.monotonic`), y cada respuesta se guarda en la caché.
 - **Por qué:** La pausa evita saturar una web pública. Leer la respuesta interna da el CP del portal y el municipio sin depender de cómo los pinta la página.
 - **Decisión:** Una caché persistente y un único punto de acceso (`get_geocodificador`, singleton con `lru_cache`).
 

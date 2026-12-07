@@ -66,6 +66,15 @@ class CanariasExtractor(Extractor):
             if len(filas) == 1:
                 resultado.append(filas[0])
                 continue
+            if all(f == filas[0] for f in filas):
+                # Filas idénticas: es un duplicado, no una entidad con varias subáreas.
+                informe.add(
+                    mensaje=f"Duplicado: {len(filas)} registros idénticos con el mismo numero_registro: "
+                            "se conserva el primero y se descartan los demás",
+                    severidad="aviso", source_id=k, campo="duplicado",
+                )
+                resultado.append(filas[0])
+                continue
             nombres = {comun.texto(f.get("denominacion")) for f in filas}
             informe.add(
                 mensaje=f"{len(filas)} filas con el mismo numero_registro (una por subárea): se fusionan en una entidad"
@@ -241,7 +250,9 @@ class CanariasExtractor(Extractor):
                 inc.aviso("provincia", f"Provincia desconocida ('{valor}')")
                 return None
         elif municipio_id and municipio_id[:2] != codigo:
-            inc.aviso("provincia", f"El municipio {municipio_id} no pertenece a la provincia {codigo}")
+            inc.reparado("provincia", f"El código de municipio {municipio_id} (provincia {municipio_id[:2]}) es "
+                                      f"incoherente con la provincia {codigo}: se ignora el código y la "
+                                      f"localidad se toma por su nombre en la provincia {codigo}")
         if codigo not in PROVINCIAS_CANARIAS:
             inc.aviso("provincia", f"Entidad con sede fuera de Canarias ({comun.PROVINCIAS[codigo]}): se mantiene")
         return codigo

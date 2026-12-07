@@ -76,8 +76,9 @@ class ValencianaExtractor(Extractor):
             return None
         provincia_texto = comun.clave(registro.get("provincia") or "")
         if provincia_texto and not any(n in provincia_texto for n in NOMBRES_PROVINCIA[provincia_codigo]):
-            inc.aviso("provincia", f"La provincia '{registro.get('provincia')}' no coincide con el "
-                                   f"código INE {cod_ine}: se usa el código")
+            inc.reparado("provincia", f"La provincia '{registro.get('provincia')}' no coincide con el "
+                                      f"código INE {cod_ine}: se corrige a {comun.PROVINCIAS[provincia_codigo]} "
+                                      f"(provincia del código INE)")
 
         # E.ambito
         ambito = self._ambito(registro, inc)
@@ -100,6 +101,13 @@ class ValencianaExtractor(Extractor):
         else:
             # E.código_postal: el origen no lo tiene -> geocodificación inversa de las coordenadas
             cp = self.codigo_postal_por_coordenadas(inc, latitud, longitud, provincia_codigo)
+            if not cp and direccion:
+                # La inversa no da CP en ese punto (p. ej. una carretera): se busca la dirección y se
+                # toma el CP de su portal. Las coordenadas del origen no se cambian.
+                _, _, cp = self.geolocalizar(comun.Incidencias(PipelineReport(self.fuente, ""), None),
+                                             direccion, localidad_nombre, None, provincia_codigo)
+                if cp:
+                    inc.aviso("codigo_postal", f"CP '{cp}' obtenido geocodificando la dirección")
 
         # E.descripción
         tipo = comun.texto(registro.get("tipo_centro"))
@@ -142,6 +150,11 @@ class ValencianaExtractor(Extractor):
         return AMBITO_POR_DEFECTO
 
     def _coordenadas(self, registro: dict[str, Any], inc: comun.Incidencias) -> tuple[float | None, float | None]:
+        for campo in ("x_25830", "y_25830"):
+            bruto = comun.texto(registro.get(campo))
+            if bruto and "," in bruto and comun.numero(bruto) is not None:
+                inc.reparado("coordenadas", f"{campo} con coma decimal '{bruto}': se convierte a número "
+                                            f"({comun.numero(bruto):.10g})")
         x, y = comun.numero(registro.get("x_25830")), comun.numero(registro.get("y_25830"))
         if x is None or y is None:
             m = re.search(r"POINT\s*\(\s*([\d.]+)\s+([\d.]+)\s*\)", registro.get("WKT") or "", re.I)

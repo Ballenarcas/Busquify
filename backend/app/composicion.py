@@ -8,6 +8,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from .aplicacion.cargar import cargar_fuente
+from .config import get_settings
 from .dominio.informe import PipelineReport
 from .infraestructura.clasificador_ambito import get_clasificador
 from .infraestructura.http import ConversorHTTP, WrappersHTTP
@@ -22,4 +23,5 @@ def cargar(session: Session, fuente: str, fichero: Path | None = None, clasifica
         almacen=AlmacenSQL(session),
         conversor=ConversorHTTP(),
         clasificador=clasificador or get_clasificador(),
+        exigir_criterios=get_settings().exigir_criterios_busqueda,
     )

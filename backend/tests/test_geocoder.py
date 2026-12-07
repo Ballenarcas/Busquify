@@ -5,8 +5,8 @@ import json
 import re
 
 from app.servicios.conversor.geocodificador import (
-    Geocodificador, _elegir_candidato, _en_espana, _es_solo_cp, _interpretar, _jsonp,
-                              _es_localidad, _es_solo_municipio, _lugar_cartociudad, _misma_calle)
+    Geocodificador, _candidato_visor, _coordenadas_globo, _elegir_candidato, _en_espana, _es_localidad,
+    _es_solo_cp, _es_solo_municipio, _interpretar, _lugar_visor, _misma_calle)
 
 
 def lugar(lat, lon, direccion):
@@ -73,7 +73,7 @@ def test_resultado_de_otra_provincia_se_descarta(tmp_path) -> None:
 
 def test_cache_persistente_evita_abrir_el_navegador(tmp_path) -> None:
     ruta = tmp_path / "cache.json"
-    ruta.write_text(json.dumps({"cartociudad|search|carrer de prova 1, valència": respuesta(
+    ruta.write_text(json.dumps({"visor|search|carrer de prova 1, valència": respuesta(
         39.0, -0.5, "CALLE PROVA 1, 46001 València, Spain")}), encoding="utf-8")
     # activo=False: si no estuviera en la caché, devolvería None sin abrir el navegador.
     g = Geocodificador(ruta, activo=False)
@@ -94,11 +94,12 @@ def test_cache_olvida_busquedas_antiguas_e_inversas_fuera_de_espana(tmp_path) ->
     ruta = tmp_path / "cache.json"
     bueno = respuesta(39.0, -0.5, "Carrer de Prova, 1, 46001 València, Spain")
     malo = {"lat": 39.46, "lon": -0.39, "direccion": "New York", "address": {"postcode": None, "city": None}}
-    ruta.write_text(json.dumps({"cartociudad|search|prova 1|valència": bueno, "search|prova 1": bueno,
+    ruta.write_text(json.dumps({"visor|search|prova 1|valència": bueno, "search|prova 1": bueno,
+                                "cartociudad|search|prova 1|valència": bueno,  # scraper antiguo (red)
                                 "reverse|39.000000,-0.500000": bueno[0], "reverse|39.460000,-0.390000": malo,
                                 "reverse|39.100000,-0.500000": None}), encoding="utf-8")
     g = Geocodificador(ruta, activo=False)
-    assert set(g._cache) == {"cartociudad|search|prova 1|valència", "reverse|39.000000,-0.500000",
+    assert set(g._cache) == {"visor|search|prova 1|valència", "reverse|39.000000,-0.500000",
                              "reverse|39.100000,-0.500000"}
     # La inversa sale de la caché sin abrir el navegador (activo=False).
     assert g.codigo_postal_inverso(39.0, -0.5) == "46001"
@@ -206,53 +207,73 @@ def test_calle_en_otro_municipio_cercano_no_se_acepta(tmp_path) -> None:
     assert r.precision == "municipio" and r.latitud == 28.4769
 
 
-# ------------------------------------------------------------------ CartoCiudad
-# Respuestas internas del visor (JSONP) como las devuelve la página al buscar y al pulsar un candidato.
-FIND_CENTRE = ('callback({"id":"08101_1","province":"Barcelona","provinceCode":"08","muni":"L\'Hospitalet de Llobregat",'
-               '"muniCode":"08101","type":"portal","address":"CENTRE","postalCode":"08901","poblacion":null,'
-               '"tip_via":"CALLE","lat":41.3613,"lng":2.0991,"portalNumber":10,"noNumber":false,"extension":null,"state":1})')
-CANDIDATOS_REAL = ('callback([{"id":"a1","muni":"Armiñón","type":"portal","address":"KALEA CALLE REAL 32 (Armiñón)",'
-                   '"postalCode":"01220","lat":42.72,"lng":-2.87},'
-                   '{"id":"t1","muni":"Tacoronte","poblacion":"Agua García","type":"portal",'
-                   '"address":"CAMINO REAL 132, Agua García (Tacoronte)","postalCode":"38355","lat":28.47,"lng":-16.39}])')
+# ------------------------------------------------------------------ visor de CartoCiudad
+# Lo que muestra la pantalla del visor: candidatos del autocompletado (id, texto del span, texto del li)
+# y el globo del mapa con las coordenadas.
+def test_visor_lee_los_candidatos() -> None:
+    calle = _candidato_visor("05.38.038_380380010003", "CALLE HERO 19, Santa Cruz de Tenerife",
+                             "CALLE HERO 19, Santa Cruz de Tenerife")
+    assert (calle["tipo"], calle["calle"], calle["muni"]) == ("callejero", "CALLE HERO 19", "Santa Cruz de Tenerife")
+    barrio = _candidato_visor("1", "CALLE ALDAIA, Barri de Porta (Quart de Poblet)",
+                              "CALLE ALDAIA, Barri de Porta (Quart de Poblet)")
+    assert (barrio["calle"], barrio["muni"]) == ("CALLE ALDAIA", "Quart de Poblet")
+    muni = _candidato_visor("38043", "Tacoronte, Santa Cruz de Tenerife",
+                            "Tacoronte, Santa Cruz de Tenerife (Municipio)")
+    assert (muni["tipo"], muni["muni"]) == ("municipio", "Tacoronte")
+    assert _candidato_visor("8031", "08031", "08031")["tipo"] == "codpost"
+    comillas = _candidato_visor("2", 'CALLE CENTRE 10, L"Hospitalet de Llobregat', 'CALLE CENTRE 10, L"Hospitalet de Llobregat')
+    assert comillas["muni"] == "L'Hospitalet de Llobregat"
+    assert _candidato_visor("SEIG_C_1", "ÓPTICA [CALLE VILLALBA HERVAS 19], Santa Cruz de Tenerife", "x") is None
 
 
-def test_cartociudad_portal_a_lugar() -> None:
-    lugar = _lugar_cartociudad(_jsonp(FIND_CENTRE))
-    assert lugar == {"lat": 41.3613, "lon": 2.0991,
-                     "direccion": "CALLE CENTRE 10, 08901 L'Hospitalet de Llobregat, Spain",
-                     "address": {"postcode": "08901", "city": "L'Hospitalet de Llobregat"}}
-    # Las validaciones del geocodificador lo entienden.
+def test_visor_lee_las_coordenadas_del_globo() -> None:
+    texto = ('Dirección aproximada' + chr(10) + 'CALLE CENTRE 10, L"HOSPITALET DE LLOBREGAT, BARCELONA'
+             + chr(10) * 3 + 'Lon: 2.099139' + chr(10) + 'Lat: 41.361280')
+    assert _coordenadas_globo(texto) == (41.36128, 2.099139)
+    assert _coordenadas_globo("CALLE SAURI 39") is None
+
+
+def test_visor_a_lugar() -> None:
+    calle = _candidato_visor("1", "CALLE CENTRE 10, L'Hospitalet de Llobregat", "CALLE CENTRE 10, L'Hospitalet de Llobregat")
+    lugar = _lugar_visor(calle, 41.3613, 2.0991)
+    assert lugar["direccion"] == "CALLE CENTRE 10, L'Hospitalet de Llobregat, Spain"
+    assert lugar["address"] == {"postcode": None, "city": "L'Hospitalet de Llobregat"}
     assert not _es_solo_cp(lugar) and _misma_calle("Carrer del Centre 10", lugar)
+    muni = _lugar_visor(_candidato_visor("m", "Tacoronte, Santa Cruz de Tenerife", "Tacoronte, Santa Cruz de Tenerife (Municipio)"),
+                        28.47, -16.41)
+    assert muni["direccion"] == "Tacoronte, Spain"
+    assert _es_solo_municipio(muni, "Tacoronte") and _es_localidad(muni, "Tacoronte", None)
+    cp = _lugar_visor(_candidato_visor("c", "17003", "17003"), 41.9, 2.8)
+    assert cp["direccion"] == "17003, Spain" and _es_localidad(cp, "Girona", "17003")
 
 
-def test_cartociudad_sin_calle_a_lugar() -> None:
-    municipio = {"id": "m", "muni": "Tacoronte", "type": "Municipio", "address": "Tacoronte",
-                 "postalCode": None, "lat": 28.47, "lng": -16.41}
-    assert _lugar_cartociudad(municipio)["direccion"] == "Tacoronte, Spain"
-    cp = {"id": "c", "muni": "Girona", "type": "codpost", "address": "17003", "postalCode": "17003", "lat": 41.9, "lng": 2.8}
-    lugar = _lugar_cartociudad(cp)
-    assert lugar["direccion"] == "17003 Girona, Spain"
-    # No vale como dirección (es el municipio entero), sí como localidad.
-    assert _es_solo_municipio(lugar, "Girona") and _es_localidad(lugar, "Girona", "17003")
-    assert _lugar_cartociudad({"lat": None, "lng": None}) is None
-
-
-def test_cartociudad_elige_el_candidato_del_municipio() -> None:
-    candidatos = _jsonp(CANDIDATOS_REAL)
+def test_visor_elige_el_candidato_del_municipio() -> None:
+    candidatos = [_candidato_visor("a1", "KALEA CALLE REAL 32 (Armiñón)", "KALEA CALLE REAL 32 (Armiñón)"),
+                  _candidato_visor("t1", "CAMINO REAL 132, Agua García (Tacoronte)", "CAMINO REAL 132, Agua García (Tacoronte)")]
     assert _elegir_candidato(candidatos, "Tacoronte")["id"] == "t1"  # no el primero (Álava)
     assert _elegir_candidato(candidatos, "Girona") is None  # ninguno es de Girona: no se acepta otro
     assert _elegir_candidato(candidatos, None)["id"] == "a1"  # sin municipio, el primero
     assert _elegir_candidato([], "Tacoronte") is None
+    portales = [_candidato_visor(i, f"CALLE CENTRE {n}, Barcelona", f"CALLE CENTRE {n}, Barcelona")
+                for i, n in (("p11", 11), ("p10", 10))]
+    assert _elegir_candidato(portales, "Barcelona", "Carrer Centre 10, Barcelona")["id"] == "p10"
 
 
-def test_cache_por_municipio(tmp_path) -> None:
+def test_cp_de_la_calle_por_inversa(tmp_path) -> None:
+    """El visor no muestra el CP: el de una calle sale de la inversa (gps-coordinates.net, en caché)."""
     ruta = tmp_path / "cache.json"
-    nuevo = _lugar_cartociudad(_jsonp(CANDIDATOS_REAL)[1])
-    ruta.write_text(json.dumps({"cartociudad|search|real 132, tacoronte, españa|tacoronte": [nuevo]}), encoding="utf-8")
+    calle = _lugar_visor(_candidato_visor("t1", "CAMINO REAL 132, Agua García (Tacoronte)",
+                                          "CAMINO REAL 132, Agua García (Tacoronte)"), 28.47, -16.39)
+    inversa = {"lat": 28.47, "lon": -16.39, "direccion": "Camino Real, 132, 38355 Tacoronte, Spain",
+               "address": {"postcode": "38355", "city": "Tacoronte"}}
+    ruta.write_text(json.dumps({"visor|search|real 132, tacoronte, españa|tacoronte": [calle],
+                                "reverse|28.470000,-16.390000": inversa}), encoding="utf-8")
     g = Geocodificador(ruta, activo=False)
-    assert g._consultar("Real 132, Tacoronte, España", municipio="Tacoronte") == [nuevo]
+    lugar = g._consultar("Real 132, Tacoronte, España", municipio="Tacoronte")[0]
+    assert lugar["address"]["postcode"] == "38355"
+    assert lugar["direccion"] == "CAMINO REAL 132, 38355 Tacoronte, Spain"
     assert g._consultar("Real 132, Tacoronte, España") is None  # sin municipio: otra clave
+    assert g._cache["visor|search|real 132, tacoronte, españa|tacoronte"][0]["address"]["postcode"] is None
 
 
 def test_se_prueba_la_calle_sin_tipo_de_via(tmp_path) -> None:

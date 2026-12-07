@@ -142,9 +142,9 @@ def test_comprobar_codigo_postal() -> None:
     from app.dominio.informe import PipelineReport
 
     inc = comun.Incidencias(PipelineReport("catalunya", "x"), "1")
-    assert comun.comprobar_codigo_postal(inc, "08031", "08016") == "08016"  # CP del origen erróneo
+    assert comun.comprobar_codigo_postal(inc, "08031", "08016") == "08031"  # manda el origen (aviso)
     assert comun.comprobar_codigo_postal(inc, "08006", "08006") == "08006"
-    assert comun.comprobar_codigo_postal(inc, "08901", "08801") == "08801"  # otra zona: CartoCiudad manda
+    assert comun.comprobar_codigo_postal(inc, "08901", "08801") == "08901"  # otra zona: se mantiene
     assert comun.comprobar_codigo_postal(inc, "08006", None) == "08006"  # sin dirección exacta: se mantiene
     assert comun.comprobar_codigo_postal(inc, None, "17003") == "17003"
 

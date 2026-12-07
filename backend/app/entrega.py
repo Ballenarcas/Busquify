@@ -93,8 +93,8 @@ def escribir_informe(informe: PipelineReport, ruta: Path) -> None:
     L += ["RESUMEN", "-" * 100,
           f"  Registros leídos del fichero ............................ {informe.total}"]
     if informe.duplicados:
-        accion = "fusionados con su primera aparición" if informe.fuente == "canarias" else "descartados (se conserva el primero)"
-        L.append(f"  Registros repetidos en el fichero ....................... {informe.duplicados}  ({accion})")
+        L.append(f"  Registros duplicados en el fichero ...................... {informe.duplicados}  "
+                 "(descartados: se conserva la primera aparición)")
     L += [f"  i)   Registros correctos insertados ..................... {informe.correctos}",
           f"         - sin ninguna incidencia ........................... {len(sin_incidencias)}",
           f"         - reparados (ver apartado ii) ...................... {len(reparados)}",
@@ -102,7 +102,7 @@ def escribir_informe(informe: PipelineReport, ruta: Path) -> None:
           f"  ii)  Registros reparados .................................. {len(reparados)}",
           f"  iii) Registros rechazados ................................. {len(rechazados)}",
           f"  Comprobación: {informe.total} leídos = {informe.correctos} insertados + {len(rechazados)} rechazados"
-          + (f" + {informe.duplicados} repetidos" if informe.duplicados else "")
+          + (f" + {informe.duplicados} duplicados" if informe.duplicados else "")
           + (" -> cuadra" if informe.total == informe.correctos + len(rechazados) + informe.duplicados else " -> NO CUADRA"),
           ""]
     if errores_fichero:
@@ -133,11 +133,12 @@ def escribir_informe(informe: PipelineReport, ruta: Path) -> None:
     L.append("")
 
     if duplicados:
-        accion = ("Se fusionan en una sola entidad" if informe.fuente == "canarias"
-                  else "Se inserta la primera aparición y se descartan las demás")
-        L += ["REGISTROS REPETIDOS EN EL FICHERO (misma clave)", "-" * 100]
+        L += ["REGISTROS DUPLICADOS EN EL FICHERO (misma clave)", "-" * 100]
         for n, i in enumerate(duplicados, 1):
-            L += [f"  {n}. Clave {i.source_id}", f"       Error:  {i.mensaje}", f"       Acción: {accion}"]
+            accion = ("Se fusionan en una sola entidad (cada fila aporta una subárea)" if "se fusionan" in i.mensaje
+                      else "Se inserta la primera aparición y se descartan las demás")
+            L += [f"  {n}. Clave {i.source_id}", f"       Error:  {i.mensaje.split(': se ')[0]}",
+                  f"       Acción: {accion}"]
         L.append("")
 
     L += ["iv) AVISOS EN REGISTROS INSERTADOS (dato ausente, descartado o asignado por defecto)", "-" * 100]

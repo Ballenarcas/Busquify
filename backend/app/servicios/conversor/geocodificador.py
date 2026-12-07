@@ -2,16 +2,17 @@
 
 No se usa ninguna API de geocodificación: un navegador real (Chrome o Edge, controlado con
 Selenium) abre https://www.cartociudad.es/visor/, escribe la dirección en el buscador, elige el
-candidato del municipio buscado y lee la respuesta que recibe la página (coordenadas, municipio y
-CP del portal).
+candidato del municipio buscado y lee lo que muestra la pantalla (texto del candidato y
+coordenadas del globo del mapa). El visor no muestra el CP: el de una calle se obtiene por
+geocodificación inversa de sus coordenadas en gps-coordinates.net, también leyendo la pantalla.
 
-- Cada consulta se guarda en data/cache/geocode_web.json ('cartociudad|search|texto|municipio'):
+- Cada consulta se guarda en data/cache/geocode_web.json ('visor|search|texto|municipio'):
   la segunda carga del mismo fichero no abre el navegador, y la caché se versiona para que la
   demo sea instantánea.
 - Se cachean también los "no encontrado", para no repetir búsquedas que ya fallaron. Los errores
   del navegador o de red (tiempo agotado, web caída) NO se cachean: se reintentan en otra carga.
 - El navegador solo se arranca si hace falta (primera consulta que no está en la caché).
-- El visor no tiene geocodificación inversa (CP de unas coordenadas, para la CV): para eso se usa
+- Geocodificación inversa (CP de unas coordenadas: CV y calles encontradas en el visor):
   https://www.gps-coordinates.net/ (se rellenan latitud y longitud, se pulsa "Get Address" y se lee
   el CP de la dirección que muestra). Clave en la caché: 'reverse|lat,lon'. Ese navegador solo se
   abre si hace falta una inversa que no está en la caché.
@@ -30,16 +31,14 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
 from ...config import get_settings
 
 log = logging.getLogger(__name__)
 
 URL_CARTOCIUDAD = "https://www.cartociudad.es/visor/"
+PREFIJO_VISOR = "visor|"  # claves de la caché del scraper del visor (lectura de pantalla)
 URL_GPS = "https://www.gps-coordinates.net/"  # solo para la geocodificación inversa
-# Tipos de candidato de CartoCiudad que son una calle (el resto: municipio, población, CP, topónimo...).
-TIPOS_CON_CALLE = {"portal", "callejero", "carretera"}
 INTERVALO = 1.0  # segundos mínimos entre búsquedas, para no saturar la web
 ESPERA_MAX = 15.0  # segundos máximos esperando a que la web muestre el resultado
 # Una calle encontrada con otro nombre de "ciudad" se acepta si está a menos de esto del centro del
@@ -63,9 +62,8 @@ class ErrorScraper(Exception):
     """La web no ha respondido como se esperaba (no se cachea: se reintentará)."""
 
 
-def _crear_driver(navegador: str, headless: bool, registro_red: bool = False):
-    """Navegador controlado con Selenium. registro_red: guarda el tráfico de red (performance log,
-    solo Chrome/Edge) para leer las respuestas internas de la página."""
+def _crear_driver(navegador: str, headless: bool):
+    """Navegador controlado con Selenium."""
     # Import aquí: sin Selenium instalado se puede cargar todo lo que ya esté en la caché.
     from selenium import webdriver
 
@@ -75,9 +73,6 @@ def _crear_driver(navegador: str, headless: bool, registro_red: bool = False):
     opciones.add_argument("--window-size=1280,900")
     opciones.add_argument("--lang=es-ES")
     opciones.add_argument("--disable-notifications")
-    if registro_red:
-        opciones.set_capability("ms:loggingPrefs" if navegador == "edge" else "goog:loggingPrefs",
-                                {"performance": "ALL"})
     # 'eager': no espera a que carguen todos los anuncios de la página, solo el HTML.
     opciones.page_load_strategy = "eager"
     # Selenium Manager (incluido en Selenium 4.6+) descarga solo el driver del navegador.
@@ -90,30 +85,35 @@ def _crear_driver(navegador: str, headless: bool, registro_red: bool = False):
 
 
 class ScraperCartoCiudad:
-    """Controla un navegador con Selenium sobre el visor de CartoCiudad (IGN/CNIG).
+    """Controla un navegador con Selenium sobre el visor de CartoCiudad (IGN/CNIG) y lee la PANTALLA.
 
-    Escribe la dirección en el buscador del visor, espera los candidatos del autocompletado, pulsa
-    el primero del municipio buscado y lee la respuesta que recibe la página al seleccionarlo
-    (findJsonp: coordenadas, municipio y CP del portal) del registro de red del navegador. No se
-    llama a ninguna API: las peticiones las hace la propia página.
+    1. Escribe la dirección en el buscador del visor y espera la lista de candidatos que muestra
+       el autocompletado (#m-ignsearchlocator-results-list).
+    2. Lee cada candidato tal como se ve ('CALLE HERO 19, Santa Cruz de Tenerife',
+       'Tacoronte, Santa Cruz de Tenerife (Municipio)'...) y pulsa el primero del municipio buscado.
+    3. Lee las coordenadas del globo (popup) que el visor muestra en el mapa ('Lon: ... Lat: ...').
+       Si el candidato es un municipio, el visor solo centra el mapa: se activa su herramienta
+       "Obtener dirección en un punto del mapa", se pulsa el centro del mapa y se leen las
+       coordenadas del globo que aparece.
 
-    No hay inversa: el visor no da la dirección ni el CP de unas coordenadas (su localizador de
-    coordenadas solo centra el mapa).
+    El visor no muestra el código postal: ese dato lo aporta la geocodificación inversa con
+    gps-coordinates.net (ScraperGpsCoordinates), también leyendo su pantalla.
     """
 
     ENTRADA = "m-ignsearchlocator-search-input"
     LIMPIAR = "m-ignsearchlocator-clean-button"
+    RESULTADOS = "m-ignsearchlocator-results"
+    PUNTO = "m-ignsearchlocator-locate-button"  # "Obtener dirección en un punto del mapa"
+    PUNTO_ACTIVO = "rgb(113, 167, 211)"  # color del botón cuando la herramienta está activa
 
     def __init__(self, navegador: str = "chrome", headless: bool = True) -> None:
-        # Hace falta el registro de red (solo Chrome y Edge): Chrome salvo que se elija Edge.
         self.navegador = "edge" if navegador.lower() == "edge" else "chrome"
         self.headless = headless
         self._driver = None
-        self._red: dict[str, str] = {}  # peticiones del visor recibidas y aún no leídas: id -> url
 
     def _abrir(self):
         if self._driver is None:
-            self._driver = _crear_driver(self.navegador, self.headless, registro_red=True)
+            self._driver = _crear_driver(self.navegador, self.headless)
             self._cargar_pagina()
         return self._driver
 
@@ -125,7 +125,6 @@ class ScraperCartoCiudad:
         self._driver.get(URL_CARTOCIUDAD)
         WebDriverWait(self._driver, 30).until(EC.element_to_be_clickable((By.ID, self.ENTRADA)))
         WebDriverWait(self._driver, 30).until(EC.presence_of_element_located((By.ID, self.LIMPIAR)))
-        self._red.clear()
 
     def cerrar(self) -> None:
         if self._driver is not None:
@@ -138,56 +137,107 @@ class ScraperCartoCiudad:
     def buscar(self, texto: str, municipio: str | None = None) -> dict[str, Any] | None:
         """Lugar del primer candidato del municipio buscado (o el primero, sin municipio). None si
         el visor no encuentra nada o ningún candidato es de ese municipio."""
-        from selenium.common.exceptions import ElementClickInterceptedException
         from selenium.webdriver.common.by import By
-        from selenium.webdriver.support.ui import WebDriverWait
 
         texto = re.sub(r"(,\s*España)+$", "", texto.strip())  # con el país el visor no encuentra nada
         d = self._abrir()
         try:
-            d.execute_script("document.getElementById(arguments[0]).click();", self.LIMPIAR)
-            d.get_log("performance")  # se descartan las peticiones de búsquedas anteriores
-            self._red.clear()
+            self._limpiar()
             d.find_element(By.ID, self.ENTRADA).send_keys(texto)
-            # El autocompletado pide candidatos mientras se escribe: vale la respuesta del texto completo.
-            candidatos = self._esperar_respuesta(
-                "candidatesJsonp", lambda url, _: _clave(_parametro(url, "q")) == _clave(texto))
-            elegido = _elegir_candidato(candidatos, municipio)
+            candidatos = self._leer_candidatos()
+            elegido = _elegir_candidato(candidatos, municipio, texto)
             if not elegido:
                 return None
-            item = WebDriverWait(d, ESPERA_MAX).until(
-                lambda d: next((e for e in d.find_elements(By.ID, elegido["id"]) if e.is_displayed()), None))
-            try:
-                item.click()
-            except ElementClickInterceptedException:
-                d.execute_script("arguments[0].click();", item)
-            datos = self._esperar_respuesta(
-                "findJsonp", lambda _, j: isinstance(j, dict) and j.get("id") == elegido["id"])
+            antes = self._textos_globo()
+            self._pulsar(d.find_element(By.ID, elegido["id"]))
+            punto = self._esperar_globo(antes, ESPERA_GLOBO)
+            if punto is None:
+                # Municipio, CP, población...: el visor centra el mapa sin globo. Se pide la
+                # dirección del centro del mapa con la herramienta del propio visor.
+                punto = self._punto_central()
         except ErrorScraper:
             self._recuperar()
             raise
         except Exception as e:  # noqa: BLE001 - cualquier fallo de Selenium: se reintentará
             self._recuperar()
             raise ErrorScraper(str(e)) from e
-        return _lugar_cartociudad({**elegido, **datos})
+        return _lugar_visor(elegido, *punto)
 
-    def _esperar_respuesta(self, servicio: str, aceptar) -> Any:
-        """JSON de la primera petición interna 'servicio' de la página que cumple 'aceptar(url, json)'."""
+    # ------------------------------------------------------------ interno
+    def _limpiar(self) -> None:
+        """Vacía el buscador y cierra los globos de búsquedas anteriores."""
+        from selenium.webdriver.common.by import By
+
+        d = self._driver
+        for cerrar in d.find_elements(By.CSS_SELECTOR, ".m-popup .m-popup-closer"):
+            if cerrar.is_displayed():
+                self._pulsar(cerrar)
+        self._pulsar(d.find_element(By.ID, self.LIMPIAR))
+        d.find_element(By.ID, self.ENTRADA).clear()
+
+    def _leer_candidatos(self) -> list[dict[str, Any]]:
+        """Candidatos que muestra el autocompletado cuando la lista deja de cambiar ([] si dice
+        'No se han encontrado resultados')."""
+        from selenium.webdriver.common.by import By
+
+        d = self._driver
         limite = time.monotonic() + ESPERA_MAX
+        anterior, desde = None, time.monotonic()
         while time.monotonic() < limite:
-            for entrada in self._driver.get_log("performance"):
-                m = json.loads(entrada["message"])["message"]
-                p = m.get("params") or {}
-                if m.get("method") == "Network.responseReceived" and f"/{servicio}?" in p["response"]["url"]:
-                    self._red[p["requestId"]] = p["response"]["url"]
-                elif m.get("method") == "Network.loadingFinished" and p.get("requestId") in self._red:
-                    url = self._red.pop(p["requestId"])
-                    cuerpo = self._driver.execute_cdp_cmd("Network.getResponseBody", {"requestId": p["requestId"]})
-                    datos = _jsonp(cuerpo.get("body"))
-                    if aceptar(url, datos):
-                        return datos
+            caja = d.find_element(By.ID, self.RESULTADOS)
+            html = caja.get_attribute("innerHTML") or ""
+            if html != anterior:
+                anterior, desde = html, time.monotonic()
+            elif html.strip() and time.monotonic() - desde >= ESTABLE:
+                if caja.find_elements(By.CLASS_NAME, "m-ignsearchlocator-noresults"):
+                    return []
+                return [c for c in (_candidato_visor(li.get_attribute("id"),
+                                                     li.find_element(By.ID, "info").text, li.text)
+                                    for li in caja.find_elements(By.TAG_NAME, "li")) if c]
             time.sleep(0.2)
-        raise ErrorScraper(f"El visor de CartoCiudad no ha respondido en {ESPERA_MAX:.0f} s")
+        raise ErrorScraper(f"El visor de CartoCiudad no ha mostrado candidatos en {ESPERA_MAX:.0f} s")
+
+    def _textos_globo(self) -> set[str]:
+        from selenium.webdriver.common.by import By
+
+        return {p.text for p in self._driver.find_elements(By.CSS_SELECTOR, ".m-popup") if p.is_displayed()}
+
+    def _esperar_globo(self, antes: set[str], segundos: float) -> tuple[float, float] | None:
+        """(lat, lon) del globo nuevo que muestra el visor ('Lon: -16.40 / Lat: 28.47')."""
+        limite = time.monotonic() + segundos
+        while time.monotonic() < limite:
+            for texto in self._textos_globo() - antes:
+                punto = _coordenadas_globo(texto)
+                if punto:
+                    return punto
+            time.sleep(0.2)
+        return None
+
+    def _punto_central(self) -> tuple[float, float]:
+        """Activa "Obtener dirección en un punto del mapa", pulsa el centro del mapa y lee el globo."""
+        from selenium.webdriver.common.action_chains import ActionChains
+        from selenium.webdriver.common.by import By
+
+        d = self._driver
+        boton = d.find_element(By.ID, self.PUNTO)
+        if (boton.value_of_css_property("color") or "").replace("rgba", "rgb").replace(", 1)", ")") != self.PUNTO_ACTIVO:
+            self._pulsar(boton)
+        time.sleep(1.0)  # el mapa termina de moverse hasta el lugar elegido
+        antes = self._textos_globo()
+        mapa = d.find_element(By.CSS_SELECTOR, ".ol-viewport")
+        ActionChains(d).move_to_element(mapa).click().perform()  # centro del mapa
+        punto = self._esperar_globo(antes, ESPERA_MAX)
+        if punto is None:
+            raise ErrorScraper("El visor no ha mostrado las coordenadas del centro del mapa")
+        return punto
+
+    def _pulsar(self, elemento) -> None:
+        from selenium.common.exceptions import ElementClickInterceptedException, ElementNotInteractableException
+
+        try:
+            elemento.click()
+        except (ElementClickInterceptedException, ElementNotInteractableException):
+            self._driver.execute_script("arguments[0].click();", elemento)
 
     def _recuperar(self) -> None:
         """Tras un error se recarga el visor (o se reabre el navegador) para la siguiente búsqueda."""
@@ -197,48 +247,76 @@ class ScraperCartoCiudad:
             self.cerrar()
 
 
-def _jsonp(cuerpo: str | None) -> Any:
-    """'callback({...})' -> {...}. None si no es JSON."""
-    cuerpo = cuerpo or ""
-    try:
-        return json.loads(cuerpo[cuerpo.find("(") + 1:cuerpo.rfind(")")] if "(" in cuerpo else cuerpo)
-    except ValueError:
+ESPERA_GLOBO = 4.0  # segundos esperando el globo de un candidato con portal o calle
+ESTABLE = 1.2  # segundos que la lista de candidatos debe quedarse quieta para darla por buena
+# Etiquetas que el visor pone detrás de los candidatos que no son calles.
+ETIQUETAS_SIN_CALLE = {"municipio", "poblacion", "provincia", "comunidad autonoma", "toponimo"}
+
+
+def _candidato_visor(id_: str | None, info: str | None, texto: str | None) -> dict[str, Any] | None:
+    """Candidato tal como lo muestra el visor -> {id, tipo, calle, muni}.
+
+    'CALLE HERO 19, Santa Cruz de Tenerife'              -> calle, municipio tras la última coma
+    'CALLE QUART (MAS DEL PLATA), Mas del Plata (Cabra del Camp)' -> municipio entre paréntesis al final
+    'Tacoronte, Santa Cruz de Tenerife' + '(Municipio)'  -> municipio (antes de la coma)
+    '08031'                                              -> código postal
+    Los comercios y servicios ('ÓPTICA ETICA [CALLE ...]') no se usan.
+    """
+    info = (info or "").replace('"', "'").strip()
+    if not id_ or not info or "[" in info:
         return None
+    etiqueta = (texto or "").replace('"', "'").strip()[len(info):].strip()
+    etiqueta = _clave_espacios(etiqueta.strip("() "))
+    if re.fullmatch(r"\d{5}", info):
+        return {"id": id_, "tipo": "codpost", "calle": None, "muni": None, "cp": info}
+    if etiqueta in ETIQUETAS_SIN_CALLE:
+        return {"id": id_, "tipo": etiqueta, "calle": None, "muni": info.split(",")[0].strip(), "cp": None}
+    m = re.search(r"\(([^()]+)\)\s*$", info)
+    if m:
+        muni, calle = m.group(1).strip(), info[:m.start()].split(",")[0].strip()
+    elif "," in info:
+        calle, muni = (p.strip() for p in info.rsplit(",", 1))
+    else:
+        calle, muni = info, None
+    return {"id": id_, "tipo": "callejero", "calle": calle or None, "muni": muni, "cp": None}
 
 
-def _parametro(url: str, nombre: str) -> str:
-    return (parse_qs(urlsplit(url).query).get(nombre) or [""])[0]
+def _clave_espacios(texto: str) -> str:
+    t = unicodedata.normalize("NFKD", texto)
+    return " ".join("".join(c for c in t if not unicodedata.combining(c)).lower().split())
 
 
-def _elegir_candidato(candidatos: Any, municipio: str | None) -> dict[str, Any] | None:
-    """Primer candidato del municipio buscado; sin municipio, el primero."""
+def _coordenadas_globo(texto: str | None) -> tuple[float, float] | None:
+    """'...\nLon: -16.400322\nLat: 28.474538' -> (28.474538, -16.400322)."""
+    lon = re.search(r"Lon:\s*(-?\d+(?:\.\d+)?)", texto or "")
+    lat = re.search(r"Lat:\s*(-?\d+(?:\.\d+)?)", texto or "")
+    return (float(lat.group(1)), float(lon.group(1))) if lat and lon else None
+
+
+def _elegir_candidato(candidatos: Any, municipio: str | None, texto: str | None = None) -> dict[str, Any] | None:
+    """Primer candidato del municipio buscado (sin municipio, cualquiera). Entre ellos se prefiere
+    el que tiene el número de portal buscado ('CALLE CENTRE 10' antes que 'CALLE CENTRE 11')."""
     if not isinstance(candidatos, list):
         return None
-    if not municipio:
-        return candidatos[0] if candidatos else None
-    return next((c for c in candidatos if c.get("muni") and _mismo_municipio(municipio, c["muni"])), None)
+    validos = [c for c in candidatos
+               if not municipio or (c.get("muni") and _mismo_municipio(municipio, c["muni"]))]
+    numero = re.search(r"(?<!\w)(\d+)(?!\w)", (texto or "").split(",")[0])
+    if numero:
+        mismo = next((c for c in validos if re.search(rf"(?<!\w){numero.group(1)}(?!\w)", c.get("calle") or "")), None)
+        if mismo:
+            return mismo
+    return validos[0] if validos else None
 
 
-def _lugar_cartociudad(datos: dict[str, Any]) -> dict[str, Any] | None:
-    """Respuesta del visor -> lugar en el formato que validan el Geocodificador y la caché:
-    'CALLE CENTRE 10, 08901 L'Hospitalet de Llobregat, Spain' (sin calle: '08901 L'Hospitalet..., Spain')."""
-    try:
-        latitud, longitud = float(datos["lat"]), float(datos["lng"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    cp = str(datos.get("postalCode") or "").strip()
-    cp = cp if re.fullmatch(r"\d{5}", cp) else None
-    municipio = (datos.get("muni") or "").replace('"', "'").strip() or None  # el visor da 'L"Hospitalet'
-    calle = None
-    if datos.get("type") in TIPOS_CON_CALLE and datos.get("address"):
-        numero = datos.get("portalNumber") if not datos.get("noNumber") else None
-        calle = " ".join(str(p) for p in (datos.get("tip_via"), datos["address"], numero or None,
-                                          datos.get("extension")) if p)
-    partes = [p for p in (calle, " ".join(p for p in (cp, municipio) if p)) if p]
-    if not partes:
-        return None
+def _lugar_visor(candidato: dict[str, Any], latitud: float, longitud: float) -> dict[str, Any]:
+    """Candidato elegido + coordenadas del globo -> lugar en el formato que validan el
+    Geocodificador y la caché: 'CALLE HERO 19, Santa Cruz de Tenerife, Spain' (sin CP: el visor no
+    lo muestra; lo añade después la inversa), 'Tacoronte, Spain' o '08031, Spain'."""
+    calle = candidato.get("calle") if candidato.get("tipo") == "callejero" else None
+    muni, cp = candidato.get("muni"), candidato.get("cp")
+    partes = [p for p in (calle, " ".join(p for p in (cp, muni) if p)) if p]
     return {"lat": latitud, "lon": longitud, "direccion": ", ".join([*partes, "Spain"]),
-            "address": {"postcode": cp, "city": municipio}}
+            "address": {"postcode": cp, "city": muni}, "tipo": candidato.get("tipo")}
 
 
 class ScraperGpsCoordinates:
@@ -416,7 +494,9 @@ class Geocodificador:
             self._cache = json.loads(cache_path.read_text(encoding="utf-8"))
             # Se olvidan las búsquedas antiguas de gps-coordinates.net ('search|...', ya solo se usa
             # para la inversa) y las inversas fuera de España (el "New York" de ejemplo de la página).
-            malos = [k for k, v in self._cache.items() if not k.startswith("cartociudad|")
+            # Tampoco valen las de la versión anterior del scraper ('cartociudad|...'), que leía las
+            # respuestas internas de la página en vez de la pantalla.
+            malos = [k for k, v in self._cache.items() if not k.startswith(PREFIJO_VISOR)
                      and not (k.startswith("reverse|") and (v is None or _en_espana(v.get("direccion"))))]
             for k in malos:
                 del self._cache[k]
@@ -491,18 +571,29 @@ class Geocodificador:
 
     # ------------------------------------------------------------ interno
     def _consultar(self, texto: str, municipio: str | None = None) -> Any:
-        """Resultado de CartoCiudad para un texto, con caché: [lugar] o [] (no encontrado), donde
-        lugar = {"lat", "lon", "direccion", "address": {"postcode", "city"}}.
-        Clave: 'cartociudad|search|texto|municipio' (el municipio elige el candidato).
+        """Resultado del visor de CartoCiudad para un texto, con caché: [lugar] o [] (no encontrado),
+        donde lugar = {"lat", "lon", "direccion", "address": {"postcode", "city"}}.
+        Clave: 'visor|search|texto|municipio' (el municipio elige el candidato).
+
+        El visor no muestra el CP: si el lugar es una calle, se completa con la geocodificación
+        inversa de sus coordenadas (gps-coordinates.net, con su propia caché).
         """
-        clave = f"cartociudad|search|{' '.join(texto.split()).casefold()}"
+        clave = f"{PREFIJO_VISOR}search|{' '.join(texto.split()).casefold()}"
         clave += f"|{' '.join(municipio.split()).casefold()}" if municipio else ""
 
         def pedir():
             lugar = self.scraper.buscar(texto, municipio)
             return [lugar] if lugar else []
 
-        return self._pedir(clave, texto, pedir)
+        datos = self._pedir(clave, texto, pedir)
+        if not datos or datos[0].get("tipo") != "callejero" or (datos[0].get("address") or {}).get("postcode"):
+            return datos
+        lugar = datos[0]
+        cp = self.codigo_postal_inverso(float(lugar["lat"]), float(lugar["lon"]))
+        if not cp:
+            return datos
+        calle, _, resto = lugar["direccion"].partition(", ")
+        return [{**lugar, "direccion": f"{calle}, {cp} {resto}", "address": {**lugar["address"], "postcode": cp}}]
 
     def _pedir(self, clave: str, texto: str, pedir) -> Any:
         """Valor de la caché o, si no está, el de pedir() (al navegador), que se guarda."""

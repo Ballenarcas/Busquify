@@ -11,6 +11,9 @@ os.environ["DATABASE_URL"] = f"sqlite:///{(TEST_DB_DIR / 'test.db').as_posix()}"
 os.environ["RAW_DATA_DIR"] = (TEST_DB_DIR / "raw").as_posix()
 # Los tests no abren el navegador del scraper de geocodificación y usan una caché vacía propia.
 os.environ["GEOCODIFICACION_ACTIVA"] = "false"
+# Sin geocodificación no hay CP ni coordenadas: la regla R5 (rechazar si falta un criterio de
+# búsqueda) se prueba aparte, en test_criterios_busqueda.py.
+os.environ["EXIGIR_CRITERIOS_BUSQUEDA"] = "false"
 os.environ["GEOCACHE_PATH"] = (TEST_DB_DIR / "geocode.json").as_posix()
 # Ni llamadas a la API de IA: el ámbito de Catalunya queda en el valor por defecto.
 os.environ["CLASIFICACION_IA_ACTIVA"] = "false"

@@ -426,20 +426,18 @@ def calle_para_geocodificar(direccion: str | None) -> str | None:
 
 
 def comprobar_codigo_postal(inc: "Incidencias", cp_origen: str | None, cp_coordenadas: str | None) -> str | None:
-    """CP final de una entidad: el del origen se contrasta con el de CartoCiudad para la dirección.
-
-    El de CartoCiudad (callejero oficial del IGN) siempre manda: si no coincide, el del origen se
-    considera erróneo y se sustituye (reparado). Sin CP de CartoCiudad se mantiene el del origen.
+    """CP final de una entidad: manda el del origen (ya validado y, si hacía falta, reparado con la
+    provincia del municipio). El obtenido por geocodificación solo se usa si el origen no tiene CP;
+    si no coinciden, se avisa sin cambiar el dato (un CP vecino no prueba que el del origen esté mal).
     """
     if not cp_coordenadas:
         return cp_origen
     if not cp_origen:
-        inc.aviso("codigo_postal", f"CP '{cp_coordenadas}' obtenido de CartoCiudad para la dirección")
+        inc.aviso("codigo_postal", f"CP '{cp_coordenadas}' obtenido por geocodificación de la dirección")
         return cp_coordenadas
     if cp_origen != cp_coordenadas:
-        inc.reparado("codigo_postal", f"CP '{cp_origen}' no coincide con el de la dirección en CartoCiudad: "
-                                      f"se corrige a '{cp_coordenadas}'")
-        return cp_coordenadas
+        inc.aviso("codigo_postal", f"El CP '{cp_origen}' no coincide con el de la geocodificación "
+                                   f"('{cp_coordenadas}'): se mantiene el del origen")
     return cp_origen
 
 

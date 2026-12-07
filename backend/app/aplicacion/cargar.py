@@ -13,6 +13,23 @@ from .puertos import Almacen, ClasificadorAmbito, ConversorCoordenadas, FuenteDe
 
 FUENTES_SOPORTADAS = ("canarias", "catalunya", "valenciana")
 
+# Criterios de búsqueda obligatorios (R5): si falta alguno, el registro se rechaza.
+CRITERIOS_BUSQUEDA = {
+    "codigo_postal": "código postal",
+    "localidad_nombre": "localidad",
+    "provincia_nombre": "provincia",
+    "ambito": "ámbito",
+    "latitud": "coordenadas",
+}
+
+
+def criterios_que_faltan(entidad: dict[str, Any]) -> list[str]:
+    """Criterios de búsqueda obligatorios vacíos en la entidad (las coordenadas cuentan como uno)."""
+    faltan = [campo for campo in CRITERIOS_BUSQUEDA if entidad.get(campo) in (None, "")]
+    if "latitud" not in faltan and entidad.get("longitud") in (None, ""):
+        faltan.append("latitud")
+    return faltan
+
 
 def cargar_fuente(
     fuente: str,
@@ -22,6 +39,7 @@ def cargar_fuente(
     almacen: Almacen,
     conversor: ConversorCoordenadas | None = None,
     clasificador: ClasificadorAmbito | None = None,
+    exigir_criterios: bool = True,
 ) -> PipelineReport:
     """Wrapper -> extractor -> almacén, con su informe. `fichero` None: el dataset por defecto del wrapper."""
     if fuente not in FUENTES_SOPORTADAS:
@@ -46,6 +64,12 @@ def cargar_fuente(
         for registro in registros:
             antes = len(report.incidencias)
             entidad = extractor.extraer(registro, report)
+            if exigir_criterios and entidad is not None and not any(i.severidad == "error" for i in report.incidencias[antes:]):
+                for campo in criterios_que_faltan(entidad):
+                    report.add(mensaje=f"Sin {CRITERIOS_BUSQUEDA[campo]}, que es un criterio de búsqueda "
+                                       "obligatorio: se rechaza el registro",
+                               severidad="error", source_id=entidad["source_id"],
+                               campo="coordenadas" if campo == "latitud" else campo.replace("_nombre", ""))
             nuevas = report.incidencias[antes:]      # incidencias de ESTE registro
 
             resultado = ResultadoRegistro(

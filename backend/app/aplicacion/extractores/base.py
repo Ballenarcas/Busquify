@@ -41,7 +41,7 @@ class Extractor(ABC):
             if len(filas) > 1:
                 identicas = all(f == filas[0] for f in filas)
                 informe.add(
-                    mensaje=f"{len(filas)} registros con la misma clave"
+                    mensaje=f"Duplicado: {len(filas)} registros con la misma clave"
                     + (" (idénticos)" if identicas else " (con datos distintos)")
                     + ": se conserva el primero",
                     severidad="aviso", source_id=k, campo="duplicado",

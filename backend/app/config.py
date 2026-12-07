@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Geocodificación con un scraper Selenium. GEOCODIFICACION_ACTIVA=false la desactiva (tests,
     # cargas sin red): entonces solo se usa lo que ya esté en la caché.
     geocodificacion_activa: bool = True
+    # R5: un registro sin código postal, localidad, provincia, ámbito o coordenadas se rechaza.
+    # Solo los tests sin red (sin geocodificación) lo desactivan.
+    exigir_criterios_busqueda: bool = True
     # Scraper Selenium sobre el visor de CartoCiudad: navegador 'chrome' (por defecto) o 'edge'.
     # GEOCODIFICADOR_HEADLESS=false abre la ventana del navegador (para verlo en la demo).
     geocodificador_navegador: str = "chrome"
