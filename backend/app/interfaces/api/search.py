@@ -69,7 +69,7 @@ def search_entities(
     return PaginatedEntidades(total=total, page=page, size=size, items=items)
 
 
-@router.get("/geojson", summary="Resultados en formato GeoJSON para el mapa")
+@router.get("/geojson", summary="Entidades con coordenadas en GeoJSON (lo usa el mashup del mapa)")
 def search_geojson(
     q: str | None = None,
     localidad: str | None = None,
@@ -79,7 +79,7 @@ def search_geojson(
     direccion: str | None = None,
     fuente: str | None = None,
     bbox: str | None = None,
-    limit: int = Query(1000, ge=1, le=5000),
+    limit: int = Query(1000, ge=1, le=20000),
     session: Session = Depends(get_session),
 ) -> dict:
     filters = _filters(q, localidad, provincia, ambito, codigo_postal, direccion, fuente, bbox)
@@ -92,8 +92,12 @@ def search_geojson(
                 "id": entity.id,
                 "nombre": entity.nombre,
                 "ambito": entity.ambito,
+                "direccion": entity.direccion,
+                "codigo_postal": entity.codigo_postal,
                 "localidad": entity.localidad_nombre,
                 "provincia": entity.provincia_nombre,
+                "contacto": entity.contacto,
+                "url": entity.url,
                 "fuente": entity.fuente,
             },
         }

@@ -46,17 +46,22 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r backend\requirements.txt
 cd backend
-python -m app.lanzador        # conversor (8100), wrappers (8101-8103) y API + web (8000)
+python -m app.lanzador        # web (8000), APIs de búsqueda (8001) y carga (8002), conversor (8100) y wrappers (8101-8103)
 ```
 
-Cada servicio del diagrama de arquitectura es un proceso con su API REST: los wrappers Wrapper_CAN,
-Wrapper_CAT y Wrapper_CV sirven los datos de cada fuente en JSON y el conversor de coordenadas
-geocodifica con Selenium. La arquitectura (servicios y capas de clean architecture) está en
-[`docs/arquitectura.md`](docs/arquitectura.md).
+Cada servicio del diagrama de arquitectura es un proceso con su API REST, como si estuviera en un
+servidor distinto. Son las **5 API** del enunciado (búsqueda, carga y un wrapper por fuente) más el
+conversor de coordenadas, que geocodifica con Selenium. La arquitectura (servicios y capas de clean
+architecture) está en [`docs/arquitectura.md`](docs/arquitectura.md).
 
-- Interfaz: <http://127.0.0.1:8000>
-- Carga de datos: <http://127.0.0.1:8000/load.html>
-- Documentación de la API: <http://127.0.0.1:8000/docs>
+| Servicio | Dirección |
+| --- | --- |
+| Web: búsqueda y mapa | <http://127.0.0.1:8000> |
+| Web: carga de datos | <http://127.0.0.1:8000/load.html> |
+| API de búsqueda | <http://127.0.0.1:8001/docs> |
+| API de carga | <http://127.0.0.1:8002/docs> |
+| Wrapper_CAN · Wrapper_CAT · Wrapper_CV | <http://127.0.0.1:8101/docs> · <http://127.0.0.1:8102/docs> · <http://127.0.0.1:8103/docs> |
+| Conversor de coordenadas | <http://127.0.0.1:8100/docs> |
 
 Copia `.env.example` a `.env` si necesitas cambiar la base de datos o configurar el servicio de coordenadas. La app arranca con el almacén tal como esté: los datos se cargan desde la página de carga (casillas por fuente, botón Cargar) o con la CLI, y el botón «Borrar almacén de datos» lo vacía.
 

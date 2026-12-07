@@ -1,6 +1,6 @@
 """Puertos: lo que la aplicación necesita del exterior, sin decir cómo se hace.
 
-La infraestructura los implementa (HTTP, SQLAlchemy, IA) y main.py / cli.py los conectan
+La infraestructura los implementa (HTTP, SQLAlchemy, IA) y las APIs (api_busqueda.py, api_carga.py) y cli.py los conectan
 (composición). Los extractores y los casos de uso solo conocen estas interfaces, así que se
 pueden probar con implementaciones falsas y cambiar la tecnología sin tocarlos.
 """

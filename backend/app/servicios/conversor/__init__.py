@@ -2,9 +2,9 @@
 
 - GET /utm             UTM ETRS89 -> WGS84 (pyproj). Lo usa el extractor de la C. Valenciana.
 - GET /coordenadas     dirección -> coordenadas y CP (Selenium sobre el visor de CartoCiudad, con la
-                       validación de geocodificador.py). Lo usan los wrappers de Canarias y Catalunya.
+                       validación de geocodificador.py). Lo usan los extractores de Canarias y Catalunya.
 - GET /codigo-postal   coordenadas -> CP (búsqueda inversa en gps-coordinates.net). Lo usa el extractor de la C. Valenciana.
-- GET /buscar          texto libre -> coordenadas. Lo usa la API de la web.
+- GET /buscar          texto libre -> coordenadas (consultas manuales desde /docs).
 
 Todas las respuestas pasan por la caché data/cache/geocode_web.json.
 """

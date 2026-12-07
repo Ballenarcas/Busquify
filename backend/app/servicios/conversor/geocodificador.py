@@ -557,7 +557,7 @@ class Geocodificador:
         return None
 
     def buscar_texto(self, texto: str) -> tuple[float, float] | None:
-        """Coordenadas de un texto libre (lo usa el endpoint /api/geocode)."""
+        """Coordenadas de un texto libre (lo usa el endpoint /buscar del conversor)."""
         datos = self._consultar(texto)
         return (float(datos[0]["lat"]), float(datos[0]["lon"])) if datos else None
 

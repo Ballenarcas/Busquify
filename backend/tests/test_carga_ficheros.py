@@ -4,7 +4,9 @@ import json
 
 import pytest
 
-from app.servicios.wrappers.lectores import leer_canarias, leer_catalunya, leer_valenciana
+from app.servicios.wrappers.canarias import leer_canarias
+from app.servicios.wrappers.catalunya import leer_catalunya
+from app.servicios.wrappers.valenciana import leer_valenciana
 from conftest import FIXTURES
 
 

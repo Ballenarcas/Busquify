@@ -120,6 +120,10 @@ def test_provincia_incoherente_con_ine_es_reparacion() -> None:
 
 
 # ------------------------------------------------------------------ CAN6 / G7
+# Canarias no trae coordenadas: el extractor se las pide al conversor.
+TENERIFE = Conversor(cp="38008", coordenadas=(28.47, -16.27))
+
+
 def can(**cambios):
     registro = {
         "numero_registro": "ERE2021TF00137", "denominacion": "Asociación Asmite",
@@ -127,20 +131,19 @@ def can(**cambios):
         "direccion_nombre_via": "Hero", "direccion_numero": "19",
         "direccion_municipio_id": "38038", "direccion_municipio_nombre": "Santa Cruz de Tenerife",
         "direccion_provincia_id": "38", "telefono_1": "922579403",
-        "_coordenadas": {"latitud": 28.47, "longitud": -16.27, "codigo_postal": "38008", "precision": "direccion"},
     }
     registro.update(cambios)
     return registro
 
 
 def test_municipio_de_otra_provincia_es_reparacion() -> None:
-    informe, almacen = cargar("canarias", [can(direccion_municipio_id="35030")], Conversor())
+    informe, almacen = cargar("canarias", [can(direccion_municipio_id="35030")], TENERIFE)
     assert ("reparado", "provincia") in de(informe, "ERE2021TF00137")
     assert almacen.guardadas[0]["provincia_nombre"] == "Santa Cruz de Tenerife"
 
 
 def test_filas_identicas_son_duplicado() -> None:
-    informe, almacen = cargar("canarias", [can(), can()], Conversor())
+    informe, almacen = cargar("canarias", [can(), can()], TENERIFE)
     duplicado = [i for i in informe.incidencias if i.campo == "duplicado"]
     assert len(duplicado) == 1 and duplicado[0].mensaje.startswith("Duplicado")
     assert (informe.duplicados, len(almacen.guardadas)) == (1, 1)

@@ -94,7 +94,7 @@ sourcesForm.addEventListener("submit", async (event) => {
   boton.disabled = true;
   loadStatus.textContent = `Cargando ${fuentes.map((f) => FUENTE_NOMBRE[f]).join(", ")}…`;
   try {
-    const reports = await apiRequest("/load", {
+    const reports = await apiCarga("/load", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fuentes }),
@@ -120,7 +120,7 @@ borrar.addEventListener("click", async () => {
   }
   borrar.disabled = true;
   try {
-    const borradas = await apiRequest("/load", { method: "DELETE" });
+    const borradas = await apiCarga("/load", { method: "DELETE" });
     loadStatus.textContent = `Almacén borrado: ${borradas.entidades} entidades, ${borradas.localidades} localidades, ${borradas.provincias} provincias.`;
     loadReport.innerHTML = "";
     loadReport.appendChild(el("p", "empty", "El almacén está vacío."));
@@ -141,7 +141,7 @@ loadForm.addEventListener("submit", async (event) => {
   loadStatus.textContent = "Procesando el fichero…";
 
   try {
-    const report = await apiRequest(`/load/${encodeURIComponent(fuente)}`, {
+    const report = await apiCarga(`/load/${encodeURIComponent(fuente)}`, {
       method: "POST",
       body: data,
     });
@@ -158,7 +158,7 @@ loadForm.addEventListener("submit", async (event) => {
 
 async function loadRuns() {
   try {
-    const runs = await apiRequest("/load/runs?limit=10");
+    const runs = await apiCarga("/load/runs?limit=10");
     runsElement.innerHTML = "";
     if (!runs.length) {
       runsElement.appendChild(el("li", "empty", "Sin cargas registradas."));

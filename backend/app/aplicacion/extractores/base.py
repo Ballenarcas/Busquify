@@ -55,7 +55,7 @@ class Extractor(ABC):
         raise NotImplementedError
 
     def datos_geocodificacion(self, registro: dict[str, Any]) -> dict[str, str | None] | None:
-        """Lo que el wrapper envía al conversor para geocodificar un registro (fuentes sin coordenadas).
+        """Lo que el extractor envía al conversor para geocodificar un registro (fuentes sin coordenadas).
 
         Calle, municipio, CP y provincia ya interpretados con el mapping de la fuente, para que el
         conversor reciba la dirección limpia. None si la fuente trae sus coordenadas (CV).
@@ -77,11 +77,18 @@ class Extractor(ABC):
         cp = resultado.codigo_postal if resultado.precision == "direccion" else None
         return resultado.latitud, resultado.longitud, cp
 
-    def coordenadas_del_wrapper(self, inc: comun.Incidencias, registro: dict[str, Any],
-                                municipio: str | None) -> tuple[float | None, float | None, str | None]:
-        """CAN y CAT: el wrapper ya pidió las coordenadas al conversor y las sirve en '_coordenadas'."""
-        datos = registro.get("_coordenadas")
-        return self._incidencias_de(inc, Coordenadas(**datos) if datos else None, municipio)
+    def coordenadas_del_conversor(self, inc: comun.Incidencias, registro: dict[str, Any],
+                                  municipio: str | None) -> tuple[float | None, float | None, str | None]:
+        """CAN y CAT: el origen no trae coordenadas, se piden al conversor (servicio HTTP aparte)."""
+        datos = self.datos_geocodificacion(registro)
+        resultado = None
+        if datos and self.conversor is not None:
+            try:
+                resultado = self.conversor.geocodificar(**datos)
+            except Exception as exc:  # noqa: BLE001 - conversor caído: la carga sigue
+                inc.aviso("coordenadas", f"Conversor de coordenadas no disponible ({exc})")
+                return None, None, None
+        return self._incidencias_de(inc, resultado, municipio)
 
     def geolocalizar(self, inc: comun.Incidencias, direccion: str | None, municipio: str | None,
                      cp: str | None, provincia_codigo: str | None) -> tuple[float | None, float | None, str | None]:

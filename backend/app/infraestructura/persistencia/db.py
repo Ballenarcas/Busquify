@@ -24,6 +24,11 @@ def _registrar_funciones(conexion, _registro) -> None:
     # Función SQL sin_tildes() en cada conexión SQLite (las búsquedas la usan con LIKE).
     if isinstance(conexion, sqlite3.Connection):
         conexion.create_function("sin_tildes", 1, sin_tildes, deterministic=True)
+        # La API de búsqueda y la de carga son procesos distintos sobre el mismo almacén: con WAL
+        # una carga no bloquea las búsquedas, y busy_timeout espera en vez de fallar si coinciden.
+        conexion.execute("PRAGMA busy_timeout = 10000")
+        if conexion.execute("PRAGMA database_list").fetchone()[2]:  # base en fichero, no en memoria
+            conexion.execute("PRAGMA journal_mode = WAL")
 
 
 engine = create_engine(settings.database_url, connect_args=connect_args, future=True)

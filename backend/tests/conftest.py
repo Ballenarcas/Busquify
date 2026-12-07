@@ -1,4 +1,3 @@
-import json
 import os
 import tempfile
 from pathlib import Path
@@ -21,16 +20,14 @@ os.environ["AMBITOS_CACHE_PATH"] = (TEST_DB_DIR / "ambitos.json").as_posix()
 
 # Registros REALES de cada fuente + registros erróneos añadidos a propósito (ver cada test).
 FIXTURES = Path(__file__).parent / "fixtures"
-# Los wrappers solo sirven ficheros de carpetas permitidas: las fixtures y los temporales de pytest.
-os.environ["WRAPPER_ROOTS"] = json.dumps([FIXTURES.as_posix(), Path(tempfile.gettempdir()).as_posix()])
 
 
 @pytest.fixture(autouse=True)
 def servicios_en_proceso(monkeypatch):
     """Wrappers y conversor son servicios HTTP: en los tests se sirven en el propio proceso.
 
-    Los extractores siguen recibiendo los registros por HTTP desde su wrapper, y los wrappers de
-    Canarias y Catalunya piden las coordenadas al conversor por HTTP, pero sin abrir puertos.
+    Los extractores siguen recibiendo los registros por HTTP desde su wrapper, y los de Canarias y
+    Catalunya piden las coordenadas al conversor por HTTP, pero sin abrir puertos.
     """
     from fastapi.testclient import TestClient
 

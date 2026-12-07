@@ -66,7 +66,7 @@ No usar `python -m app.cli reiniciar` (vuelve a cargar los datasets grandes de `
 «Borrar almacén de datos», se marcan las fuentes y se pulsa «Cargar»: cada fuente muestra sus cifras
 y su tabla de incidencias, con los rechazados primero. Para eso los datasets tienen que estar en
 `data/raw/<fuente>/` con los nombres de siempre; los de `data/demo/` se copian allí con esos nombres.
-En `/` el mapa enseña las entidades de la zona visible y se actualiza al moverlo.
+En `/` el mapa enseña todas las entidades cargadas (al pasar el ratón por un punto se ve su información); el buscador, aparte, da la lista de resultados.
 
 Resultado esperado (consulta 1 de `consultas_demo.sql`):
 
@@ -109,7 +109,7 @@ Consultas 5 y 6: lo que entró y cada entidad con su localidad y provincia. La b
 Para enseñar después la web (`http://127.0.0.1:8000`), arrancar ya con la base cargada:
 
 ```powershell
-python -m app.lanzador        # conversor (8100), wrappers (8101-8103) y API + web (8000)
+python -m app.lanzador        # web (8000), búsqueda (8001), carga (8002), conversor (8100) y wrappers (8101-8103)
 ```
 
 ## Reparto
@@ -124,7 +124,7 @@ python -m app.lanzador        # conversor (8100), wrappers (8101-8103) y API + w
 
 ## Desarrollo
 
-1. **Arquitectura (persona 1, 1 min).** Diagrama de `docs/arquitectura.md`: cada wrapper (servicio REST) sirve su fuente en JSON, los de CAN y CAT piden las coordenadas al conversor, y cada extractor aplica su mapping (`extraer`). Capas de clean architecture.
+1. **Arquitectura (persona 1, 1 min).** Diagrama de `docs/arquitectura.md`: 5 API en procesos distintos (búsqueda, carga y un wrapper por fuente); cada wrapper sirve su fuente en JSON, y cada extractor aplica su mapping y pide las coordenadas al conversor (`extraer`). Capas de clean architecture.
 2. **Carga de ficheros (persona 1).** Enseñar `cargar` en los tres extractores (CSV, XML y JSON) y `python -m pytest tests/test_carga_ficheros.py -v`.
 3. **Mapping + carga en vivo (personas 2, 3 y 4).** Cada uno enseña su hoja y carga su fichero de errores:
 
@@ -190,7 +190,7 @@ Cada `<entitat>` lleva un comentario con su error.
 ## Preguntas probables
 
 **¿Qué hacen los wrappers?**
-Son servicios REST, uno por fuente, con su «API de búsqueda»: leen el JSON, el XML o el CSV y lo sirven como JSON sin interpretar valores (transformación sintáctica). Los de Canarias y Catalunya piden además las coordenadas al conversor por HTTP. El extractor recibe ese JSON y aplica el mapping (transformación semántica). Se arrancan con `python -m app.lanzador` y cada uno tiene su `/docs`.
+Son servicios REST, uno por fuente, con su «API de búsqueda»: leen el JSON, el XML o el CSV y lo sirven como JSON sin interpretar valores (transformación sintáctica). El extractor recibe ese JSON y aplica el mapping (transformación semántica), y pide las coordenadas al conversor por HTTP. Se arrancan con `python -m app.lanzador` y cada uno tiene su `/docs`.
 
 **¿Por qué la carga de Canarias casi no hace nada?**
 Porque la fuente ya es JSON. Solo comprueba que es una lista de objetos, para que el error sea claro antes de procesar.

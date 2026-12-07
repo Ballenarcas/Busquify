@@ -1,6 +1,6 @@
 """API de carga: el formulario de carga la usa para llenar y vaciar el almacén."""
 
-from datetime import datetime, timezone
+import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from ... import composicion
 from ...aplicacion.cargar import FUENTES_SOPORTADAS, borrar_almacen, historial_de_cargas
-from ...config import get_settings
 from ...dominio.informe import PipelineReport
 from ...infraestructura.persistencia.almacen import AlmacenSQL
 from ...infraestructura.persistencia.db import get_session
@@ -21,7 +20,7 @@ router = APIRouter(prefix="/load", tags=["Carga"])
 
 class SeleccionFuentes(BaseModel):
     fuentes: list[Literal["canarias", "catalunya", "valenciana"]] = Field(
-        ..., min_length=1, description="Fuentes a cargar: cada wrapper sirve su dataset de data/raw/"
+        ..., min_length=1, description="Fuentes a cargar: cada wrapper sirve su propio dataset"
     )
 
 
@@ -41,8 +40,8 @@ def _informe(report: PipelineReport) -> CargaOut:
 
 @router.post("", response_model=list[CargaOut], summary="Carga las fuentes seleccionadas")
 def load_sources(seleccion: SeleccionFuentes, session: Session = Depends(get_session)) -> list[CargaOut]:
-    """Para cada fuente: su wrapper (REST) sirve el dataset de `data/raw/` en JSON, el extractor lo
-    transforma al esquema global y se guarda en el almacén. Devuelve un informe por fuente.
+    """Para cada fuente: su wrapper (REST) sirve su dataset en JSON, el extractor lo transforma al
+    esquema global (con el conversor de coordenadas) y se guarda en el almacén. Un informe por fuente.
 
     Si falta el fichero de una fuente o su wrapper no responde, su carga queda `fallida` con el motivo.
     """
@@ -68,17 +67,15 @@ def load_source(
             detail=f"Fuente no soportada. Valores posibles: {', '.join(FUENTES_SOPORTADAS)}",
         )
 
-    settings = get_settings()
-    settings.ensure_directories()
-    target_dir = settings.raw_data_dir / fuente
-    target_dir.mkdir(parents=True, exist_ok=True)
+    # Se guarda en una carpeta temporal de la API de carga y se ENVÍA al wrapper de la fuente, que
+    # lo devuelve en JSON: el wrapper no necesita acceso a este disco (puede estar en otro servidor).
     filename = Path(file.filename or f"{fuente}.dat").name
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-    target = target_dir / f"{timestamp}_{filename}"
-    target.write_bytes(file.file.read())
-
-    # El wrapper de la fuente sirve el fichero subido (está en data/raw/, carpeta permitida).
-    return _informe(composicion.cargar(session, fuente, target))
+    with tempfile.TemporaryDirectory() as carpeta:
+        target = Path(carpeta) / filename
+        target.write_bytes(file.file.read())
+        informe = _informe(composicion.cargar(session, fuente, target))
+    informe.fichero = filename
+    return informe
 
 
 @router.get("/runs", response_model=list[CargaResumen], summary="Historial de cargas")

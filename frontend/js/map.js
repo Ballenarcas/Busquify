@@ -1,27 +1,35 @@
-window.BusquifyMap = (() => {
-  let renderSequence = 0;
+// Mashup de navegación geográfica. Es independiente del buscador: al abrir la página pide a la API de
+// búsqueda TODAS las entidades cargadas (GeoJSON) y las pinta; las búsquedas del formulario no lo
+// cambian. Al pasar el ratón por un punto se muestra la información de esa entidad.
+(() => {
   const vectorSource = new ol.source.Vector();
-  const vectorLayer = new ol.layer.Vector({
-    source: vectorSource,
-    style: new ol.style.Style({
-      image: new ol.style.Circle({
-        radius: 7,
-        fill: new ol.style.Fill({ color: "#5c6b54" }),
-        stroke: new ol.style.Stroke({ color: "#ffffff", width: 2 }),
-      }),
+  const estilo = new ol.style.Style({
+    image: new ol.style.Circle({
+      radius: 6,
+      fill: new ol.style.Fill({ color: "#5c6b54" }),
+      stroke: new ol.style.Stroke({ color: "#ffffff", width: 1.5 }),
     }),
+  });
+  const estiloResaltado = new ol.style.Style({
+    image: new ol.style.Circle({
+      radius: 8,
+      fill: new ol.style.Fill({ color: "#b5532f" }),
+      stroke: new ol.style.Stroke({ color: "#ffffff", width: 2 }),
+    }),
+    zIndex: 1,
   });
 
   const map = new ol.Map({
     target: "map",
     layers: [
       new ol.layer.Tile({ source: new ol.source.OSM() }),
-      vectorLayer,
+      new ol.layer.Vector({ source: vectorSource, style: estilo }),
     ],
-    view: new ol.View({
-      center: ol.proj.fromLonLat([-3.7, 40.4]),
-      zoom: 5,
-    }),
+    view: new ol.View({ center: ol.proj.fromLonLat([-3.7, 40.4]), zoom: 5 }),
+  });
+  // Vista inicial: la Península, Baleares y Canarias (las tres fuentes) en pantalla.
+  map.getView().fit(ol.proj.transformExtent([-18.3, 27.4, 4.5, 43.9], "EPSG:4326", "EPSG:3857"), {
+    padding: [24, 24, 24, 24],
   });
 
   const popupElement = document.getElementById("map-popup");
@@ -29,13 +37,9 @@ window.BusquifyMap = (() => {
     element: popupElement,
     positioning: "bottom-center",
     stopEvent: false,
-    offset: [0, -8],
+    offset: [0, -10],
   });
   map.addOverlay(popup);
-  // Vista inicial: la Península, Baleares y Canarias (las tres fuentes) en pantalla.
-  map.getView().fit(ol.proj.transformExtent([-18.3, 27.4, 4.5, 43.9], "EPSG:4326", "EPSG:3857"), {
-    padding: [24, 24, 24, 24],
-  });
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -45,168 +49,69 @@ window.BusquifyMap = (() => {
       .replaceAll('"', "&quot;");
   }
 
-  function hasCoordinates(item) {
-    return item.latitud != null && item.longitud != null;
+  function contenidoPopup(p) {
+    const lineas = [
+      AMBITO_NOMBRE[p.ambito] || p.ambito,
+      p.direccion,
+      [p.codigo_postal, p.localidad].filter(Boolean).join(" "),
+      p.provincia,
+      p.contacto,
+      p.url,
+    ].filter(Boolean);
+    return `<strong>${escapeHtml(p.nombre)}</strong>`
+      + lineas.map((l) => `<span>${escapeHtml(l)}</span>`).join("")
+      + `<small>${escapeHtml(FUENTE_NOMBRE[p.fuente] || p.fuente)}</small>`;
   }
 
-  function toFeature(item) {
-    const feature = new ol.Feature({
-      geometry: new ol.geom.Point(
-        ol.proj.fromLonLat([item.longitud, item.latitud])
-      ),
-      nombre: item.nombre,
-      municipio: item.localidad_nombre || "",
-      fuente: item.fuente,
-    });
-    feature.setId(`${item.fuente}:${item.source_id}`);
-    return feature;
-  }
+  // ------------------------------------------------------------ todos los puntos cargados
+  const estado = document.getElementById("map-status");
 
-  async function geocodeEntity(item) {
-    if (!item.id) return null;
+  async function cargarPuntos() {
     try {
-      return await apiRequest(`/geocode/entities/${item.id}`, { method: "POST" });
-    } catch (error) {
-      console.warn("No se pudieron geocodificar los resultados de la búsqueda.", error);
-      return null;
-    }
-  }
-
-  // ------------------------------------------------------------ zona visible
-  // Sin búsqueda activa, el mapa muestra las entidades de la zona visible y se actualiza al moverlo.
-  let modoZona = true;
-  let temporizadorZona;
-
-  function bboxVisible() {
-    const [minLon, minLat, maxLon, maxLat] = ol.proj.transformExtent(
-      map.getView().calculateExtent(map.getSize()), "EPSG:3857", "EPSG:4326"
-    );
-    return [Math.max(minLon, -180), Math.max(minLat, -90), Math.min(maxLon, 180), Math.min(maxLat, 90)]
-      .map((n) => n.toFixed(5))
-      .join(",");
-  }
-
-  async function cargarZona() {
-    if (!modoZona) return;
-    const sequence = ++renderSequence;
-    try {
-      const datos = await apiRequest(`/search/geojson?bbox=${bboxVisible()}&limit=2000`);
-      if (sequence !== renderSequence || !modoZona) return;
+      const datos = await apiBusqueda("/search/geojson?limit=20000");
       vectorSource.clear();
-      vectorSource.addFeatures(datos.features.map((f) => new ol.Feature({
-        geometry: new ol.geom.Point(ol.proj.fromLonLat(f.geometry.coordinates)),
-        nombre: f.properties.nombre,
-        municipio: f.properties.localidad || "",
-        fuente: f.properties.fuente,
-      })));
-      window.dispatchEvent(new CustomEvent("busquify:zona", { detail: datos.features.length }));
+      vectorSource.addFeatures(new ol.format.GeoJSON().readFeatures(datos, { featureProjection: "EPSG:3857" }));
+      const n = datos.features.length;
+      if (estado) estado.textContent = `${n} ${n === 1 ? "entidad cargada" : "entidades cargadas"} en el mapa.`;
     } catch (error) {
-      console.warn("No se pudieron cargar las entidades de la zona visible.", error);
+      if (estado) estado.textContent = `No se pudieron cargar los puntos del mapa: ${error.message}`;
     }
   }
 
-  function explorarZona() {
-    modoZona = true;
-    popup.setPosition(undefined);
-    cargarZona();
-  }
+  // ------------------------------------------------------------ información al pasar el ratón
+  let resaltado = null;
 
-  map.on("moveend", () => {
-    clearTimeout(temporizadorZona);
-    temporizadorZona = setTimeout(cargarZona, 250);
-  });
-
-  async function showEntities(items, onGeocodeProgress = () => {}) {
-    modoZona = false;
-    const sequence = ++renderSequence;
-    vectorSource.clear();
-    const valid = items.filter(hasCoordinates);
-    vectorSource.addFeatures(valid.map(toFeature));
-    if (valid.length) {
-      fitToFeatures(valid);
-    }
-
-    const missing = items.filter((item) => !hasCoordinates(item));
-    const candidates = missing;
-    let geocoded = 0;
-    let processed = 0;
-    for (const item of candidates) {
-      onGeocodeProgress(processed, candidates.length);
-      const coordinates = await geocodeEntity(item);
-      processed += 1;
-      if (sequence !== renderSequence) {
-        return { geocoded, unlocated: missing.length, mapped: vectorSource.getFeatures().length };
-      }
-      if (coordinates) {
-        const located = { ...item, ...coordinates };
-        vectorSource.addFeature(toFeature(located));
-        geocoded += 1;
-        if (vectorSource.getFeatures().length === 1) {
-          focusEntity(located);
-        }
-      }
-    }
-    if (sequence === renderSequence && vectorSource.getFeatures().length) {
-      fitToFeatures(vectorSource.getFeatures().map((feature) => {
-        const coordinate = ol.proj.toLonLat(feature.getGeometry().getCoordinates());
-        return { longitud: coordinate[0], latitud: coordinate[1] };
-      }));
-    }
-    return {
-      geocoded,
-      unlocated: Math.max(0, missing.length - geocoded),
-      mapped: vectorSource.getFeatures().length,
-    };
-  }
-
-  function fitToFeatures(items) {
-    if (items.length === 1) {
-      const [item] = items;
-      map.getView().animate({
-        center: ol.proj.fromLonLat([item.longitud, item.latitud]),
-        zoom: 15,
-        duration: 400,
-      });
-      return;
-    }
-    const extent = vectorSource.getExtent();
-    map.getView().fit(extent, {
-      padding: [60, 60, 60, 60],
-      maxZoom: 14,
-      duration: 400,
-    });
-  }
-
-  async function focusEntity(item) {
-    let located = item;
-    if (!hasCoordinates(located)) {
-      const coordinates = await geocodeEntity(item);
-      if (!coordinates) return;
-      located = { ...item, ...coordinates };
-      if (!vectorSource.getFeatureById(`${item.fuente}:${item.source_id}`)) {
-        vectorSource.addFeature(toFeature(located));
-      }
-    }
-    map.getView().animate({
-      center: ol.proj.fromLonLat([located.longitud, located.latitud]),
-      zoom: 15,
-      duration: 500,
-    });
-  }
-
-  map.on("singleclick", (event) => {
-    const feature = map.forEachFeatureAtPixel(event.pixel, (candidate) => candidate);
+  map.on("pointermove", (event) => {
+    if (event.dragging) return;
+    const feature = map.forEachFeatureAtPixel(event.pixel, (f) => f, { hitTolerance: 4 });
+    if (feature === resaltado) return;
+    if (resaltado) resaltado.setStyle(undefined);
+    resaltado = feature || null;
+    map.getTargetElement().style.cursor = feature ? "pointer" : "";
     if (!feature) {
+      popupElement.classList.add("hidden");
       popup.setPosition(undefined);
       return;
     }
-    popupElement.innerHTML = `<strong>${escapeHtml(
-      feature.get("nombre")
-    )}</strong><span>${escapeHtml(feature.get("municipio"))}</span><small>${escapeHtml(
-      FUENTE_NOMBRE[feature.get("fuente")] || feature.get("fuente")
-    )}</small>`;
-    popup.setPosition(event.coordinate);
+    feature.setStyle(estiloResaltado);
+    popupElement.innerHTML = contenidoPopup(feature.getProperties());
+    popupElement.classList.remove("hidden");
+    // La ficha se abre hacia el lado con más espacio, para que no se corte en los bordes del mapa.
+    const [ancho, alto] = map.getSize();
+    const [x, y] = event.pixel;
+    const vertical = y < alto / 2 ? "top" : "bottom";
+    const horizontal = x < ancho / 3 ? "left" : x > (2 * ancho) / 3 ? "right" : "center";
+    popup.setPositioning(`${vertical}-${horizontal}`);
+    popup.setOffset([0, vertical === "top" ? 10 : -10]);
+    popup.setPosition(feature.getGeometry().getCoordinates());
   });
 
-  return { showEntities, focusEntity, explorarZona };
+  map.getViewport().addEventListener("mouseleave", () => {
+    if (resaltado) resaltado.setStyle(undefined);
+    resaltado = null;
+    popupElement.classList.add("hidden");
+    popup.setPosition(undefined);
+  });
+
+  cargarPuntos();
 })();

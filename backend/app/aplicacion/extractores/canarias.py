@@ -115,7 +115,7 @@ class CanariasExtractor(Extractor):
 
         # E.longitud, E.latitud, E.código_postal: el origen no los tiene -> geocodificación
         direccion = self._direccion(registro, inc)
-        latitud, longitud, cp = self.coordenadas_del_wrapper(inc, registro, localidad_nombre)
+        latitud, longitud, cp = self.coordenadas_del_conversor(inc, registro, localidad_nombre)
         if cp:
             inc.aviso("codigo_postal", f"CP '{cp}' obtenido por geocodificación (el origen no tiene CP)")
         else:

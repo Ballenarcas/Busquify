@@ -49,32 +49,36 @@ class ConversorHTTP:
         datos = self._get("/codigo-postal", {"latitud": latitud, "longitud": longitud})
         return datos["codigo_postal"] if datos else None
 
-    def buscar(self, texto: str) -> tuple[float, float] | None:
-        datos = self._get("/buscar", {"q": texto})
-        return (datos["latitud"], datos["longitud"]) if datos else None
-
 
 class WrappersHTTP:
-    """Puerto FuenteDeRegistros: pide los registros (JSON, paginados) al wrapper REST de la fuente."""
+    """Puerto FuenteDeRegistros: pide los registros (JSON) al wrapper REST de la fuente.
+
+    Sin fichero, el wrapper sirve su propio dataset (GET, paginado). Con fichero, se le ENVÍA el
+    contenido (POST): el wrapper puede estar en otro servidor, sin acceso al disco de la API de carga.
+    """
 
     def registros(self, fuente: str, fichero: Path | None = None) -> list[dict[str, Any]]:
-        params: dict[str, Any] = {"offset": 0, "limit": PAGINA}
-        if fichero is not None:
-            params["fichero"] = str(Path(fichero).resolve())
         cliente = cliente_wrapper(fuente)
-        resultado: list[dict[str, Any]] = []
-        while True:
-            try:
-                respuesta = cliente.get("/registros", params=params)
-            except httpx.ConnectError as exc:
-                raise RuntimeError(f"Wrapper de {fuente} no disponible en {cliente.base_url}: "
-                                   "arranca los servicios con `python -m app.lanzador`") from exc
-            if respuesta.status_code >= 400:
-                detalle = respuesta.json().get("detail", respuesta.text) if respuesta.headers.get(
-                    "content-type", "").startswith("application/json") else respuesta.text
-                raise ValueError(detalle)
-            pagina = respuesta.json()
-            resultado.extend(pagina["registros"])
-            params["offset"] += len(pagina["registros"])
-            if not pagina["registros"] or params["offset"] >= pagina["total"]:
-                return resultado
+        try:
+            if fichero is not None:
+                with open(fichero, "rb") as f:
+                    return self._json(cliente.post("/registros", files={"file": (Path(fichero).name, f)}))["registros"]
+            params: dict[str, Any] = {"offset": 0, "limit": PAGINA}
+            resultado: list[dict[str, Any]] = []
+            while True:
+                pagina = self._json(cliente.get("/registros", params=params))
+                resultado.extend(pagina["registros"])
+                params["offset"] += len(pagina["registros"])
+                if not pagina["registros"] or params["offset"] >= pagina["total"]:
+                    return resultado
+        except httpx.ConnectError as exc:
+            raise RuntimeError(f"Wrapper de {fuente} no disponible en {cliente.base_url}: "
+                               "arranca los servicios con `python -m app.lanzador`") from exc
+
+    @staticmethod
+    def _json(respuesta: httpx.Response) -> dict[str, Any]:
+        if respuesta.status_code >= 400:
+            detalle = respuesta.json().get("detail", respuesta.text) if respuesta.headers.get(
+                "content-type", "").startswith("application/json") else respuesta.text
+            raise ValueError(detalle)
+        return respuesta.json()

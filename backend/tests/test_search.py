@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.api_busqueda import app
 
 
 def test_search_without_data_returns_empty_page() -> None:

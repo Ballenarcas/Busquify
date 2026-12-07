@@ -43,33 +43,65 @@ def test_regla_de_dependencias(capa) -> None:
     assert infracciones == []
 
 
-@pytest.mark.parametrize("modulo, fichero, campo", [
-    (canarias, "canarias.json", "numero_registro"),
-    (catalunya, "catalunya.xml", "n_mero_registre"),
-    (valenciana, "valenciana.csv", "ni_centro"),
-])
-def test_cada_wrapper_sirve_su_fuente_como_json_paginado(modulo, fichero, campo) -> None:
-    respuesta = TestClient(modulo.app).get(
-        "/registros", params={"fichero": str(FIXTURES / fichero), "offset": 1, "limit": 2}
-    )
+FUENTES = [
+    (canarias, "canarias", "canarias.json", "numero_registro"),
+    (catalunya, "catalunya", "catalunya.xml", "n_mero_registre"),
+    (valenciana, "valenciana", "valenciana.csv", "ni_centro"),
+]
+
+
+@pytest.mark.parametrize("modulo, fuente, fichero, campo", FUENTES)
+def test_cada_wrapper_sirve_su_dataset_como_json_paginado(modulo, fuente, fichero, campo, tmp_path, monkeypatch) -> None:
+    """GET /registros: el wrapper lee el dataset de SU disco (como si estuviera en otro servidor)."""
+    from app.config import get_settings
+    from app.servicios.wrappers import DATASETS
+
+    destino = tmp_path / DATASETS[fuente]
+    destino.parent.mkdir(parents=True)
+    destino.write_bytes((FIXTURES / fichero).read_bytes())
+    monkeypatch.setattr(get_settings(), "raw_data_dir", tmp_path)
+
+    respuesta = TestClient(modulo.app).get("/registros", params={"offset": 1, "limit": 2})
     assert respuesta.status_code == 200
     pagina = respuesta.json()
     assert pagina["offset"] == 1 and len(pagina["registros"]) == 2 and pagina["total"] > 2
     assert campo in pagina["registros"][0]
 
 
-def test_wrappers_sin_coordenadas_piden_al_conversor_y_cv_no() -> None:
-    def primero(modulo, fichero):
-        return TestClient(modulo.app).get("/registros", params={"fichero": str(FIXTURES / fichero)}).json()["registros"][0]
+@pytest.mark.parametrize("modulo, fuente, fichero, campo", FUENTES)
+def test_cada_wrapper_traduce_un_fichero_enviado(modulo, fuente, fichero, campo) -> None:
+    """POST /registros: se le envía el fichero, sin compartir disco con la API de carga."""
+    with open(FIXTURES / fichero, "rb") as f:
+        respuesta = TestClient(modulo.app).post("/registros", files={"file": (fichero, f)})
+    assert respuesta.status_code == 200
+    registros = respuesta.json()["registros"]
+    assert campo in registros[0]
+    # Los wrappers solo cambian el formato: no geocodifican (eso lo hace el extractor).
+    assert all("_coordenadas" not in r for r in registros)
 
-    assert "_coordenadas" in primero(canarias, "canarias.json")      # sin caché: None, pero se ha preguntado
-    assert "_coordenadas" in primero(catalunya, "catalunya.xml")
-    assert "_coordenadas" not in primero(valenciana, "valenciana.csv")  # CV trae sus coordenadas (UTM)
+
+def test_wrapper_sin_dataset_responde_404(tmp_path, monkeypatch) -> None:
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "raw_data_dir", tmp_path)
+    assert TestClient(canarias.app).get("/registros").status_code == 404
 
 
-def test_wrapper_rechaza_ficheros_fuera_de_las_carpetas_permitidas() -> None:
-    respuesta = TestClient(canarias.app).get("/registros", params={"fichero": "C:/Windows/win.ini"})
-    assert respuesta.status_code in (403, 404)
+def test_wrapper_con_fichero_mal_formado_responde_422() -> None:
+    respuesta = TestClient(catalunya.app).post("/registros", files={"file": ("roto.xml", b"<registre_ongd><entitat>")})
+    assert respuesta.status_code == 422
+
+
+def test_las_cinco_apis_son_servicios_distintos() -> None:
+    """Enunciado: búsqueda, carga y un wrapper por fuente, cada uno con su API documentada."""
+    from app import api_busqueda, api_carga
+
+    rutas = {m: set(TestClient(m.app).get("/openapi.json").json()["paths"])
+             for m in (api_busqueda, api_carga, canarias, catalunya, valenciana)}
+    assert "/api/search" in rutas[api_busqueda] and not any(r.startswith("/api/load") for r in rutas[api_busqueda])
+    assert "/api/load" in rutas[api_carga] and not any(r.startswith("/api/search") for r in rutas[api_carga])
+    for wrapper in (canarias, catalunya, valenciana):
+        assert rutas[wrapper] == {"/registros"}
 
 
 def test_wrappers_y_conversor_publican_openapi() -> None:

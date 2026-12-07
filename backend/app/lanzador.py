@@ -1,14 +1,18 @@
-"""Arranca todos los servicios del diagrama de arquitectura, cada uno en su proceso:
+"""Arranca todos los servicios del diagrama de arquitectura, cada uno en su proceso y su puerto
+(como si estuvieran en servidores distintos):
 
     python -m app.lanzador            (desde backend/)
 
-  Conversor de coordenadas   http://127.0.0.1:8100/docs
+  Web (front-end)            http://127.0.0.1:8000
+  API de búsqueda            http://127.0.0.1:8001/docs
+  API de carga               http://127.0.0.1:8002/docs
   Wrapper_CAN (JSON)         http://127.0.0.1:8101/docs
   Wrapper_CAT (XML)          http://127.0.0.1:8102/docs
   Wrapper_CV  (CSV)          http://127.0.0.1:8103/docs
-  API de búsqueda y de carga http://127.0.0.1:8000  (web) y /docs
+  Conversor de coordenadas   http://127.0.0.1:8100/docs
 
-Las variables de entorno (GEOCODIFICACION_ACTIVA, DATABASE_URL...) pasan a todos. Ctrl+C los para.
+Las variables de entorno (GEOCODIFICACION_ACTIVA, DATABASE_URL...) pasan a todos. HOST=0.0.0.0
+los abre a la red (máquina virtual). Ctrl+C los para.
 """
 
 import subprocess
@@ -18,8 +22,6 @@ from urllib.parse import urlparse
 
 from .config import get_settings
 
-API_URL = "http://127.0.0.1:8000"
-
 
 def servicios() -> list[tuple[str, str, str]]:
     s = get_settings()
@@ -28,7 +30,9 @@ def servicios() -> list[tuple[str, str, str]]:
         ("Wrapper_CAN (JSON)", "app.servicios.wrappers.canarias:app", s.wrapper_urls["canarias"]),
         ("Wrapper_CAT (XML)", "app.servicios.wrappers.catalunya:app", s.wrapper_urls["catalunya"]),
         ("Wrapper_CV (CSV)", "app.servicios.wrappers.valenciana:app", s.wrapper_urls["valenciana"]),
-        ("API de búsqueda y carga", "app.main:app", API_URL),
+        ("API de carga", "app.api_carga:app", s.carga_url),
+        ("API de búsqueda", "app.api_busqueda:app", s.busqueda_url),
+        ("Web (front-end)", "app.web:app", s.web_url),
     ]
 
 
@@ -37,12 +41,13 @@ def main() -> int:
     for nombre, destino, url in servicios():
         partes = urlparse(url)
         procesos.append(subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", destino, "--host", partes.hostname or "127.0.0.1",
+            [sys.executable, "-m", "uvicorn", destino, "--host", get_settings().host,
              "--port", str(partes.port), "--log-level", "warning"],
             cwd=Path(__file__).resolve().parents[1],
         ))
-        print(f"  {nombre:<26} {url}/docs")
-    print(f"\nWeb: {API_URL}   ·   Ctrl+C para parar todos los servicios.")
+        print(f"  {nombre:<26} {url}" + ("" if destino == "app.web:app" else "/docs"))
+    web = get_settings().web_url
+    print(f"\nBúsqueda: {web}   ·   Carga: {web}/load.html   ·   Ctrl+C para parar todos los servicios.")
     try:
         for proceso in procesos:
             proceso.wait()

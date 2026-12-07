@@ -55,9 +55,9 @@ frontend/                        (8) búsqueda, mapa y carga
 
 ## 2. Lectura del fichero: los wrappers (`backend/app/servicios/wrappers/`)
 
-**Idea clave:** cada fuente tiene un **wrapper**, un servicio REST con su «API de búsqueda» (`GET /registros`), que lee el fichero de la fuente y lo sirve como JSON paginado (`lectores.py`). Es la transformación sintáctica: no interpreta ni limpia los valores, así que `_U`, `zero@gva.es` o "SantCugatdelVallès" salen tal cual y se tratan después en el extractor. Los wrappers de Canarias y Catalunya piden además las coordenadas al conversor de coordenadas por HTTP y las añaden en `_coordenadas`.
+**Idea clave:** cada fuente tiene un **wrapper**, un servicio REST con su «API de búsqueda» (`GET /registros`), que lee el fichero de la fuente y lo sirve como JSON paginado (cada wrapper tiene su lector en su propio fichero). Es la transformación sintáctica: no interpreta ni limpia los valores, así que `_U`, `zero@gva.es` o "SantCugatdelVallès" salen tal cual y se tratan después en el extractor. `POST /registros` hace lo mismo con un fichero que se le envía, así el wrapper no comparte disco con la API de carga. Los wrappers no geocodifican: las coordenadas las piden los extractores al conversor.
 
-| Wrapper (`lectores.py`) | Formato | Cómo lee |
+| Wrapper (`canarias.py`, `catalunya.py`, `valenciana.py`) | Formato | Cómo lee |
 | --- | --- | --- |
 | `leer_valenciana` (Wrapper_CV) | CSV | `csv.DictReader` con `encoding="utf-8-sig"` (quita el BOM para que la primera columna sea `WKT` y no `﻿WKT`) y `newline=""` (respeta los campos entre comillas). Cada fila es un `dict` columna → valor, con `strip()` y las celdas vacías como `None`. |
 | `leer_catalunya` (Wrapper_CAT) | XML | `xml.etree.ElementTree`: busca cada `<entitat>` bajo la raíz `<registre_ongd>` y hace `{hijo.tag: hijo.text}`. Los elementos vacíos (`<web/>`) dan `None`. Los saltos de línea internos (varios teléfonos) se conservan. |
@@ -293,7 +293,7 @@ Detalles de `infraestructura/persistencia/almacen.py`:
 | --- | --- | --- |
 | `infraestructura/persistencia/modelos.py` | Tablas del esquema global (SQLAlchemy 2). | Ver los detalles a continuación. |
 | `infraestructura/persistencia/db.py` | Conexión y migración. | `engine` y `SessionLocal` a partir de `DATABASE_URL`. `migrate_schema()`: si detecta un almacén con el esquema antiguo (localidades sin provincia o entidades con columna `id`), lo rehace vacío. Si a `cargas` le falta `duplicados`, la añade. `get_session()` da una sesión por petición HTTP. |
-| `config.py` | Configuración. | `pydantic-settings`: lee variables de entorno o `.env` (`DATABASE_URL`, `RAW_DATA_DIR`, `GEOCODIFICACION_ACTIVA`, `GEOCODIFICADOR_NAVEGADOR`, `GEOCODIFICADOR_HEADLESS`, `GEOCACHE_PATH`, `CONVERSOR_URL`, `WRAPPER_URLS`, `WRAPPER_ROOTS`…). |
+| `config.py` | Configuración. | `pydantic-settings`: lee variables de entorno o `.env` (`DATABASE_URL`, `RAW_DATA_DIR`, `GEOCODIFICACION_ACTIVA`, `GEOCODIFICADOR_NAVEGADOR`, `GEOCODIFICADOR_HEADLESS`, `GEOCACHE_PATH`, `CONVERSOR_URL`, `WRAPPER_URLS`, `BUSQUEDA_URL`, `CARGA_URL`, `WEB_URL`, `HOST`…). |
 | `interfaces/api/esquemas.py` | Contratos JSON de la API (Pydantic). | `EntidadOut`, `PaginatedEntidades`, `CargaOut`, `CargaResumen`, `IncidenciaOut`. `from_attributes=True` permite construirlos directamente desde los modelos. |
 
 Tablas de `infraestructura/persistencia/modelos.py`:
@@ -317,24 +317,24 @@ Tablas de `infraestructura/persistencia/modelos.py`:
 
 ---
 
-## 7. API REST (`backend/app/main.py` y `backend/app/interfaces/api/`)
+## 7. API REST (`backend/app/api_busqueda.py`, `backend/app/api_carga.py` y `backend/app/interfaces/api/`)
 
 | Archivo | Endpoints | Cómo |
 | --- | --- | --- |
-| `main.py` | Monta la aplicación. | `lifespan` al arrancar: crea las tablas y aplica `migrate_schema()`. No carga datos: eso se hace desde la página de carga. Registra los routers bajo `/api`, activa CORS y sirve `frontend/` como estático. |
-| `interfaces/api/load.py` | `POST /api/load/{fuente}`, `GET /api/load/runs` | Guarda el fichero en `data/raw/{fuente}/AAAAMMDDhhmmss_nombre`, la carga con `composicion.cargar` (el wrapper sirve ese fichero) y devuelve el informe. `runs` lista el historial de `cargas`. |
+| `api_busqueda.py`, `api_carga.py` | Montan las dos APIs del back-end (:8001 y :8002), cada una en su proceso. | Usan `interfaces/api/fabrica.py`: `lifespan` al arrancar (crea las tablas y aplica `migrate_schema()`), CORS (la web está en otro origen), `/api/health` y sus routers bajo `/api`. |
+| `web.py` | Sirve `frontend/` como estático (:8000). | Sin lógica: el navegador llama a las dos APIs. |
+| `interfaces/api/load.py` | `POST /api/load/{fuente}`, `GET /api/load/runs` | Guarda el fichero en una carpeta temporal y lo carga con `composicion.cargar`, que lo envía al wrapper (`POST /registros`); devuelve el informe. `runs` lista el historial de `cargas`. |
 | `interfaces/api/search.py` | `GET /api/search`, `GET /api/search/geojson` | Construye un `select(Entidad)` con filtros: nombre, ámbito, CP, dirección y fuente con `ilike`; localidad y provincia **a través de las relaciones** (`Entidad.localidad.has(...)`); `bbox` para el mapa. Paginado, o como GeoJSON. |
-| `interfaces/api/geocode.py` | `GET /api/geocode?query=…`, `POST /api/geocode/entities/{id}` | Geocodificación **bajo demanda** desde el mapa, para entidades que se quedaron sin coordenadas en la carga. Caché en memoria y 1 petición/s. No forma parte del ETL. |
 | `interfaces/api/health.py` | `GET /api/health` | Hace `SELECT 1` y devuelve el estado del servicio y de la base de datos. |
 
-Swagger, generado automáticamente: `http://127.0.0.1:8000/docs`.
+Swagger, generado automáticamente: `http://127.0.0.1:8001/docs` (búsqueda) y `http://127.0.0.1:8002/docs` (carga).
 
 ### Por qué así
 
 - **FastAPI.** Genera la documentación Swagger (`/docs`) automáticamente a partir del código, lo que cubre el «documentar todas las API» del enunciado sin mantenerla a mano. Además valida las peticiones con Pydantic.
 - **El fichero subido se guarda con fecha delante.** Queda constancia de qué fichero exacto produjo cada carga, y dos subidas con el mismo nombre no se pisan.
 - **El frontend lo sirve la misma aplicación.** Un único proceso que arrancar, sin problemas de CORS ni un despliegue aparte.
-- **Se mantiene la geocodificación bajo demanda (`/api/geocode`).** Es el respaldo para las pocas entidades que se quedaron sin coordenadas en la carga: el mapa puede intentar situarlas al mostrarlas.
+- **El mapa no geocodifica.** Las coordenadas se obtienen en la carga (R5 rechaza las entidades sin ellas), así que el mashup solo consume la API de búsqueda.
 
 ---
 
@@ -356,7 +356,7 @@ Swagger, generado automáticamente: `http://127.0.0.1:8000/docs`.
 | Archivo | Qué hace | Cómo |
 | --- | --- | --- |
 | `index.html` + `js/search.js` | Formulario de búsqueda y lista de resultados. | `buildSearchParams()` convierte el formulario en una query string → `GET /api/search` → `renderResults()` pinta las tarjetas y llama al mapa. |
-| `js/map.js` | Mapa con OpenLayers. | `showEntities()` crea un punto por entidad con coordenadas y ajusta la vista. Las que no tienen coordenadas las intenta situar con `POST /api/geocode/entities/{id}`. |
+| `js/map.js` | Mapa con OpenLayers. | Mashup independiente del buscador: al abrir la página pide a la API de búsqueda todas las entidades (`/search/geojson`) y pinta un punto por cada una; al pasar el ratón por un punto muestra su información. Las búsquedas del formulario no lo cambian. |
 | `load.html` + `js/load.js` | Formulario de carga e historial. | Envía el fichero con `FormData` a `POST /api/load/{fuente}`, muestra el informe y recarga `GET /api/load/runs`. |
 | `js/api.js` | `apiRequest(path)`. | `fetch` a `/api` con gestión de errores (muestra el `detail` de FastAPI). |
 | `css/styles.css` | Estilos. | — |

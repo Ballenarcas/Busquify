@@ -1,3 +1,3 @@
-from . import geocode, health, load, search
+from . import health, load, search
 
-__all__ = ["geocode", "health", "load", "search"]
+__all__ = ["health", "load", "search"]

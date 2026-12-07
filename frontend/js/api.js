@@ -1,7 +1,33 @@
-const API_BASE = "/api";
+// Dos servicios distintos del back-end, cada uno en su puerto (como si estuvieran en servidores
+// distintos). Se toma el mismo host desde el que se sirve la web, así funciona igual en local y en
+// la máquina virtual. Se pueden cambiar con window.BUSQUIFY_CONFIG antes de cargar este fichero.
+const HOST_API = `${window.location.protocol}//${window.location.hostname}`;
+const API_BUSQUEDA = (window.BUSQUIFY_CONFIG || {}).busqueda || `${HOST_API}:8001/api`;
+const API_CARGA = (window.BUSQUIFY_CONFIG || {}).carga || `${HOST_API}:8002/api`;
 
-async function apiRequest(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, options);
+// Enlace «API» de la cabecera: la documentación (Swagger) de la API que usa cada página.
+document.querySelectorAll("[data-api-docs]").forEach((enlace) => {
+  const base = enlace.dataset.apiDocs === "carga" ? API_CARGA : API_BUSQUEDA;
+  enlace.href = `${base.replace(/\/api$/, "")}/docs`;
+});
+
+// API de búsqueda: formulario de búsqueda y mashup del mapa.
+function apiBusqueda(path, options = {}) {
+  return apiRequest(API_BUSQUEDA, path, options);
+}
+
+// API de carga: formulario de carga.
+function apiCarga(path, options = {}) {
+  return apiRequest(API_CARGA, path, options);
+}
+
+async function apiRequest(base, path, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${base}${path}`, options);
+  } catch (error) {
+    throw new Error(`No se puede conectar con ${base} (¿está arrancada con python -m app.lanzador?)`);
+  }
   const contentType = response.headers.get("content-type") || "";
   const body = contentType.includes("application/json")
     ? await response.json()

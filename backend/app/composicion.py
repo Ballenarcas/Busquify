@@ -1,6 +1,6 @@
 """Raíz de composición: el único sitio que conecta los puertos con sus implementaciones.
 
-La API (main.py), la CLI (cli.py) y los tests piden aquí los casos de uso ya montados.
+Las APIs (api_busqueda.py, api_carga.py), la CLI (cli.py) y los tests piden aquí los casos de uso ya montados.
 """
 
 from pathlib import Path

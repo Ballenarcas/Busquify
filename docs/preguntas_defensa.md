@@ -25,7 +25,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ### 3. ¿Qué tecnologías habéis usado y por qué?
 - **Respuesta:** Python 3.11, FastAPI, SQLAlchemy 2, Pydantic, SQLite, httpx, pyproj y pytest. El frontend es HTML, CSS y JS sin build, con OpenLayers.
 - **Por qué:** Python tiene muy buen soporte para CSV, XML y JSON en la librería estándar. FastAPI genera Swagger automáticamente (`/docs`). SQLite no necesita servidor, lo que facilita la demo.
-- **Decisión:** Stack ligero: `python -m app.lanzador` arranca los cinco procesos (conversor, tres wrappers y API).
+- **Decisión:** Stack ligero: `python -m app.lanzador` arranca siete procesos: web, API de búsqueda, API de carga, tres wrappers y conversor.
 
 ### 4. ¿Cuál es el flujo completo de una carga?
 - **Respuesta:** El caso de uso `cargar_fuente` (en `backend/app/aplicacion/cargar.py`) sigue estos pasos: (1) el almacén crea un registro en `cargas` con estado `en_curso`; (2) el wrapper de la fuente sirve los registros por HTTP como lista de diccionarios; (3) `extractor.preparar` detecta duplicados; (4) `extractor.extraer` procesa cada registro; (5) el almacén guarda cada entidad dentro de un savepoint; (6) se guardan los totales y las incidencias. Solo usa puertos: no sabe de HTTP ni de SQLAlchemy.
@@ -67,10 +67,10 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ### 11. ¿Y los de Catalunya y Canarias?
 - **Respuesta:** `CatalunyaExtractor.cargar` parsea el XML con `ElementTree` y genera un diccionario por cada `<entitat>`, con las etiquetas hijas como claves. `CanariasExtractor.cargar` lee el JSON y solo comprueba que sea una lista de objetos; si no, lanza un `ValueError`.
 - **Por qué:** Las tres devuelven lo mismo (`list[dict]`), así el pipeline trata igual las tres fuentes.
-- **Decisión:** Cada wrapper tiene su lector en `servicios/wrappers/lectores.py`, y cada extractor implementa `extraer`.
+- **Decisión:** Cada wrapper tiene su lector en su propio fichero (`servicios/wrappers/canarias.py`, `catalunya.py`, `valenciana.py`), como si estuviera en otro servidor, y cada extractor implementa `extraer`.
 
 ### 12. ¿Cómo son los wrappers?
-- **Respuesta:** Tres servicios REST (Wrapper_CAN, Wrapper_CAT y Wrapper_CV, `servicios/wrappers/`), cada uno con su «API de búsqueda» `GET /registros` que sirve en JSON paginado los registros de su fuente. Los de Canarias y Catalunya, fuentes sin coordenadas, piden las coordenadas al conversor de coordenadas por HTTP. El extractor recibe los registros por HTTP (`infraestructura/http.py`).
+- **Respuesta:** Tres servicios REST (Wrapper_CAN, Wrapper_CAT y Wrapper_CV, `servicios/wrappers/`), cada uno con su «API de búsqueda» `GET /registros` que sirve en JSON paginado los registros de su fuente. El extractor recibe los registros por HTTP (`infraestructura/http.py`) y, en Canarias y Catalunya (fuentes sin coordenadas), pide las coordenadas al conversor por HTTP. `POST /registros` traduce un fichero enviado, para no compartir disco.
 - **Por qué:** Es la arquitectura del enunciado: cada fuente se envuelve en un servicio, así puede cambiar de formato o de ubicación sin tocar el back-end.
 - **Decisión:** El wrapper solo lee (transformación sintáctica, sin interpretar valores) y el extractor interpreta (mapping).
 
@@ -455,7 +455,7 @@ Formato de cada pregunta: **Respuesta** (qué hace el sistema), **Por qué** (ju
 ## 12. API y frontend (6)
 
 ### 85. ¿Qué endpoints tiene la API?
-- **Respuesta:** `GET /api/health`, `GET /api/search`, `GET /api/search/geojson`, `POST /api/load/{fuente}`, `GET /api/load/runs`, `GET /api/geocode` y `POST /api/geocode/entities/{id}`. La documentación está en `/docs` (Swagger) y `/redoc`.
+- **Respuesta:** Cinco API: búsqueda (:8001, `GET /api/search`, `GET /api/search/geojson`), carga (:8002, `POST /api/load`, `DELETE /api/load`, `POST /api/load/{fuente}`, `GET /api/load/runs`) y los tres wrappers (:8101-8103, `GET/POST /registros`). Búsqueda y carga tienen además `GET /api/health`. Cada una documenta su API en `/docs` (Swagger) y `/redoc`.
 - **Por qué:** Cubre la API de búsqueda y la de carga que pide el enunciado.
 - **Decisión:** REST sobre JSON con OpenAPI generado automáticamente.
 

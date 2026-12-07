@@ -27,7 +27,6 @@ async function renderResults(payload) {
     empty.className = "empty";
     empty.textContent = "Sin resultados para los filtros indicados.";
     resultsElement.appendChild(empty);
-    window.BusquifyMap.showEntities([]);
     return;
   }
 
@@ -68,38 +67,17 @@ async function renderResults(payload) {
       card.appendChild(line);
     }
 
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "link";
-    button.textContent = "Ver en el mapa";
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      try {
-        await window.BusquifyMap.focusEntity(item);
-      } finally {
-        button.disabled = false;
-      }
-    });
-    card.appendChild(button);
-
     resultsElement.appendChild(card);
   }
-
-  const mapResult = await window.BusquifyMap.showEntities(payload.items, (done, total) => {
-    if (total) {
-      searchStatus.textContent = `Ubicando ${done + 1} de ${total} resultados sin coordenadas...`;
-    }
-  });
-  searchStatus.textContent = `${payload.total} entidades encontradas (mostrando ${payload.items.length}) · ${mapResult.mapped} en el mapa`;
-  if (mapResult.unlocated) searchStatus.textContent += ` · ${mapResult.unlocated} sin ubicación`;
 }
 
+// Buscador: solo muestra la lista de resultados. Es independiente del mapa (map.js), que siempre
+// enseña todas las entidades cargadas.
 searchForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  busquedaActiva = true;
   searchStatus.textContent = "Buscando…";
   try {
-    const payload = await apiRequest(`/search?${buildSearchParams()}`);
+    const payload = await apiBusqueda(`/search?${buildSearchParams()}`);
     await renderResults(payload);
   } catch (error) {
     searchStatus.textContent = `Error: ${error.message}`;
@@ -107,19 +85,9 @@ searchForm.addEventListener("submit", async (event) => {
   }
 });
 
-let busquedaActiva = false;
-const MENSAJE_INICIAL = "Introduce un filtro y pulsa Buscar entidades, o mueve el mapa.";
+const MENSAJE_INICIAL = "Introduce un filtro y pulsa Buscar entidades.";
 
 searchForm.addEventListener("reset", () => {
-  busquedaActiva = false;
   searchStatus.textContent = MENSAJE_INICIAL;
   resultsElement.innerHTML = "";
-  window.BusquifyMap.explorarZona();
-});
-
-// Sin búsqueda activa, el estado cuenta las entidades de la zona visible del mapa.
-window.addEventListener("busquify:zona", (event) => {
-  if (busquedaActiva) return;
-  const n = event.detail;
-  searchStatus.textContent = `${n} ${n === 1 ? "entidad" : "entidades"} en la zona visible del mapa. Usa los filtros para buscar.`;
 });
