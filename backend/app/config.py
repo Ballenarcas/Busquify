@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     version: str = "0.1.0"
     api_prefix: str = "/api"
     database_url: str = f"sqlite:///{(DATA_DIR / 'warehouse' / 'busquify.db').as_posix()}"
-    raw_data_dir: Path = DATA_DIR / "raw"
+    raw_data_dir: Path = DATA_DIR / "demo"  # datasets que cargan los botones; los completos están en data/raw
     warehouse_dir: Path = DATA_DIR / "warehouse"
     # Servicios del diagrama de arquitectura (python -m app.lanzador los arranca todos). Cada uno es
     # un proceso con su puerto, como si estuviera en un servidor distinto.

@@ -635,6 +635,15 @@ class Geocodificador:
         tmp.write_text(json.dumps(self._cache, ensure_ascii=False, indent=0), encoding="utf-8")
         tmp.replace(self.cache_path)
 
+    def ver_navegador(self, visible: bool) -> None:
+        """Muestra u oculta la ventana del navegador (casilla del formulario de carga, para la demo).
+        Si cambia el modo, se cierran los navegadores abiertos: la siguiente consulta los reabre así."""
+        with self._lock:
+            for scraper in (self.scraper, self.inverso):
+                if scraper.headless == visible:
+                    scraper.cerrar()
+                    scraper.headless = not visible
+
     def cerrar(self) -> None:
         """Guarda la caché y cierra los navegadores."""
         self.guardar()

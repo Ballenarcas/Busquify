@@ -54,6 +54,13 @@ def codigo_postal(latitud: float, longitud: float) -> dict[str, str]:
     return {"codigo_postal": cp}
 
 
+@app.put("/navegador", summary="Ver u ocultar la ventana del navegador del scraper")
+def navegador(visible: bool) -> dict[str, bool]:
+    """Lo llama la API de carga según la casilla «Ver el navegador» del formulario."""
+    get_geocodificador().ver_navegador(visible)
+    return {"visible": visible}
+
+
 @app.get("/buscar", summary="Texto libre -> coordenadas (sin validar provincia)")
 def buscar(q: str = Query(..., min_length=3, max_length=500)) -> dict[str, float]:
     geocodificador = get_geocodificador()

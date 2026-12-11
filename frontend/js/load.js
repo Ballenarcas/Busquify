@@ -2,6 +2,7 @@ const sourcesForm = document.getElementById("sources-form");
 const todas = document.getElementById("todas");
 const casillas = [...sourcesForm.querySelectorAll('input[name="fuente"]')];
 const borrar = document.getElementById("borrar");
+const verNavegador = document.getElementById("ver-navegador");
 const loadForm = document.getElementById("load-form");
 const loadStatus = document.getElementById("load-status");
 const loadReport = document.getElementById("load-report");
@@ -16,7 +17,30 @@ function el(tag, className, text) {
 
 function renderReports(reports) {
   loadReport.innerHTML = "";
+  loadReport.appendChild(renderJson(reports));
   for (const report of reports) loadReport.appendChild(renderReport(report));
+}
+
+// Muestra la respuesta tal cual de la API y permite descargarla.
+function renderJson(reports) {
+  const texto = JSON.stringify(reports, null, 2);
+  const detalles = el("details", "upload");
+  detalles.appendChild(el("summary", null, "Ver JSON de la carga"));
+  const descargar = el("button", "btn btn--secondary", "Descargar JSON");
+  descargar.type = "button";
+  descargar.addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([texto], { type: "application/json" }));
+    const enlace = el("a");
+    enlace.href = url;
+    enlace.download = `carga-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    enlace.click();
+    URL.revokeObjectURL(url);
+  });
+  const pre = el("pre", null, texto);
+  pre.style.cssText = "max-height:24rem;overflow:auto;white-space:pre-wrap";
+  detalles.append(el("div", "actions"), pre);
+  detalles.querySelector(".actions").appendChild(descargar);
+  return detalles;
 }
 
 function renderReport(report) {
@@ -97,7 +121,7 @@ sourcesForm.addEventListener("submit", async (event) => {
     const reports = await apiCarga("/load", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fuentes }),
+      body: JSON.stringify({ fuentes, ver_navegador: verNavegador.checked }),
     });
     loadStatus.textContent = "Carga terminada.";
     renderReports(reports);
@@ -136,6 +160,7 @@ loadForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = new FormData(loadForm);
   const fuente = data.get("fuente");
+  data.append("ver_navegador", verNavegador.checked);
   const boton = loadForm.querySelector('button[type="submit"]');
   boton.disabled = true;
   loadStatus.textContent = "Procesando el fichero…";

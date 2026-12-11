@@ -2,7 +2,7 @@
 un servidor distinto. Solo hacen la transformación SINTÁCTICA: formato de origen -> JSON.
 
 - GET  /registros   los registros del dataset de la fuente (en el disco del propio wrapper,
-                    data/raw/), en JSON y paginados.
+                    data/demo/), en JSON y paginados.
 - POST /registros   los registros de un fichero que se le envía (multipart), en JSON. Así la API de
                     carga puede cargar un fichero subido sin compartir disco con el wrapper.
 
@@ -19,11 +19,11 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 
 from ...config import get_settings
 
-# Dataset de cada fuente dentro de RAW_DATA_DIR. Los ficheros de evaluación se dejan con estos nombres.
+# Dataset de cada fuente dentro de RAW_DATA_DIR (por defecto data/demo; los datasets completos siguen en data/raw).
 DATASETS = {
-    "canarias": "canarias/datos-abiertos-csv-segundo-trimestre26.json",
-    "catalunya": "catalunya/Entitats_ONGD_pretty.xml",
-    "valenciana": "valenciana/entidades_CV.csv",
+    "canarias": "canarias.json",
+    "catalunya": "catalunya.xml",
+    "valenciana": "valenciana.csv",
 }
 
 

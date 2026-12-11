@@ -60,12 +60,11 @@ python -m app.cli cargar valenciana ..\data\demo\valenciana.csv
 Para enseñar Selenium en directo, quitar `GEOCODIFICACION_ACTIVA=false` y cargar un fichero cuyas
 direcciones no estén en la caché: con `GEOCODIFICADOR_HEADLESS=false` se verá el navegador trabajar (unos segundos por entidad).
 
-No usar `python -m app.cli reiniciar` (vuelve a cargar los datasets grandes de `data/raw/`).
+`python -m app.cli reiniciar` carga ahora los datasets de `data/demo/` (los completos siguen en `data/raw/`).
 
 **Desde la web (entrega 2):** con `python -m app.lanzador`, en `http://127.0.0.1:8000/load.html` se pulsa
 «Borrar almacén de datos», se marcan las fuentes y se pulsa «Cargar»: cada fuente muestra sus cifras
-y su tabla de incidencias, con los rechazados primero. Para eso los datasets tienen que estar en
-`data/raw/<fuente>/` con los nombres de siempre; los de `data/demo/` se copian allí con esos nombres.
+y su tabla de incidencias, con los rechazados primero. Los botones cargan por defecto los datasets de `data/demo/` (`canarias.json`, `catalunya.xml`, `valenciana.csv`); para usar otros, `RAW_DATA_DIR` en `.env`.
 En `/` el mapa enseña todas las entidades cargadas (al pasar el ratón por un punto se ve su información); el buscador, aparte, da la lista de resultados.
 
 Resultado esperado (consulta 1 de `consultas_demo.sql`):

@@ -4,13 +4,15 @@ import tempfile
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+import httpx
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ... import composicion
 from ...aplicacion.cargar import FUENTES_SOPORTADAS, borrar_almacen, historial_de_cargas
 from ...dominio.informe import PipelineReport
+from ...infraestructura.http import ConversorHTTP
 from ...infraestructura.persistencia.almacen import AlmacenSQL
 from ...infraestructura.persistencia.db import get_session
 from .esquemas import CargaOut, CargaResumen, IncidenciaOut
@@ -22,6 +24,16 @@ class SeleccionFuentes(BaseModel):
     fuentes: list[Literal["canarias", "catalunya", "valenciana"]] = Field(
         ..., min_length=1, description="Fuentes a cargar: cada wrapper sirve su propio dataset"
     )
+    ver_navegador: bool = Field(False, description="Mostrar la ventana del navegador del scraper")
+
+
+def _ver_navegador(visible: bool) -> None:
+    """Muestra u oculta el navegador del scraper. Si el conversor no responde, la carga sigue igual
+    (y cada consulta fallará con su propio motivo en el informe)."""
+    try:
+        ConversorHTTP.ver_navegador(visible)
+    except httpx.HTTPError:
+        pass
 
 
 def _informe(report: PipelineReport) -> CargaOut:
@@ -45,6 +57,7 @@ def load_sources(seleccion: SeleccionFuentes, session: Session = Depends(get_ses
 
     Si falta el fichero de una fuente o su wrapper no responde, su carga queda `fallida` con el motivo.
     """
+    _ver_navegador(seleccion.ver_navegador)
     return [_informe(composicion.cargar(session, f)) for f in dict.fromkeys(seleccion.fuentes)]
 
 
@@ -58,6 +71,7 @@ def delete_warehouse(session: Session = Depends(get_session)) -> dict[str, int]:
 def load_source(
     fuente: str,
     file: UploadFile = File(...),
+    ver_navegador: bool = Form(False),
     session: Session = Depends(get_session),
 ) -> CargaOut:
     fuente = fuente.lower()
@@ -66,6 +80,7 @@ def load_source(
             status_code=400,
             detail=f"Fuente no soportada. Valores posibles: {', '.join(FUENTES_SOPORTADAS)}",
         )
+    _ver_navegador(ver_navegador)
 
     # Se guarda en una carpeta temporal de la API de carga y se ENVÍA al wrapper de la fuente, que
     # lo devuelve en JSON: el wrapper no necesita acceso a este disco (puede estar en otro servidor).

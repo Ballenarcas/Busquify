@@ -45,6 +45,11 @@ class ConversorHTTP:
                                            "provincia": provincia, "provincia_codigo": provincia_codigo})
         return Coordenadas(**datos) if datos else None
 
+    @staticmethod
+    def ver_navegador(visible: bool) -> None:
+        """Pide al conversor que muestre (o no) la ventana del navegador mientras hace scraping."""
+        cliente_conversor().put("/navegador", params={"visible": visible}).raise_for_status()
+
     def codigo_postal(self, latitud: float, longitud: float) -> str | None:
         datos = self._get("/codigo-postal", {"latitud": latitud, "longitud": longitud})
         return datos["codigo_postal"] if datos else None

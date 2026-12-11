@@ -1,7 +1,7 @@
 """Utilidades de línea de comandos para preparar y enseñar la carga.
 
 Desde la carpeta backend/:
-    python -m app.cli reiniciar                 Vacía el almacén y carga los tres datasets de data/raw/
+    python -m app.cli reiniciar                 Vacía el almacén y carga los tres datasets de data/demo/
     python -m app.cli cargar <fuente> <fichero> Carga un fichero e imprime su informe (p. ej. los de data/pruebas/)
     python -m app.cli entrega [--zip M11-XX]    Ficheros de la entrega 1: por cada fuente, BD vacía + carga +
                                                 Informe_XXX.txt y Datos_XXX.txt/.xlsx en la carpeta entrega1/
@@ -72,7 +72,7 @@ def cargar(fuente: str, fichero: Path) -> None:
 
 
 def entrega(fuentes: list[str], salida: Path, zip_nombre: str | None) -> None:
-    """Para cada fuente: vacía el almacén, carga su dataset de data/raw/ y exporta informe y datos.
+    """Para cada fuente: vacía el almacén, carga su dataset de data/demo/ y exporta informe y datos.
 
     Al terminar, el almacén contiene solo la última fuente: después, 'reiniciar' lo deja con las tres.
     """
