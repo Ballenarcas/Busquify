@@ -17,7 +17,7 @@ backend/
     api/            Endpoints de salud, búsqueda, carga y geocodificación
     aplicacion/            Pipeline, loader, informe y extractores (uno por fuente + comun.py)
     servicios/conversor/  Conversión UTM -> WGS84 y geocodificador (Selenium sobre el visor de CartoCiudad;
-                    gps-coordinates.net solo para el CP inverso) con caché
+                    gps-coordinates.net solo para el CP inverso), sin caché
     cli.py          Reiniciar el almacén y cargar ficheros desde la terminal
     config.py       Configuración por variables de entorno
     db.py           Motor y sesión de SQLAlchemy
@@ -29,7 +29,7 @@ frontend/           Interfaz de búsqueda y de carga
 data/
   raw/              Datasets originales por fuente
   ref/              Tabla de municipios del INE (1-1-2026)
-  cache/            Caché de geocodificación (versionada)
+  cache/            Caché de los ámbitos clasificados con IA
   pruebas/          Ficheros con errores a propósito para la demo
   demo/             Los tres datasets de la demo (12 registros por fuente)
   warehouse/        Base de datos SQLite generada
@@ -80,9 +80,9 @@ La geocodificación abre un navegador (Chrome por defecto) con Selenium; no se l
 - **CartoCiudad** (https://www.cartociudad.es/visor/, del IGN/CNIG): escribe la dirección en el buscador del visor, pulsa el primer candidato del autocompletado que es del municipio buscado (si ninguno lo es, no da resultado) y lee de la pantalla el municipio del candidato y las coordenadas del globo del mapa. El CP, que el visor no muestra, se obtiene con la geocodificación inversa de gps-coordinates.net.
 - **CP**: el de CartoCiudad para el portal siempre sustituye al del origen si no coincide. Si no se encuentra la calle (solo el municipio) no se obtiene CP. - **CP de la Comunitat Valenciana**: el origen trae coordenadas pero no CP, y el visor de CartoCiudad no tiene geocodificación inversa. Para eso se usa https://www.gps-coordinates.net/: se escriben la latitud y la longitud, se pulsa "Get Address" y se lee el CP de la dirección que muestra la página. Se descarta si es de otra provincia.
 
-En la caché las respuestas se guardan con las claves `cartociudad|search|texto|municipio` y `reverse|lat,lon` (inversa). Requisitos: `pip install -r backend/requirements.txt` (incluye `selenium`) y tener Google Chrome instalado; Selenium Manager descarga solo el driver. Con `GEOCODIFICADOR_NAVEGADOR=edge` se usa Edge, y con `GEOCODIFICADOR_HEADLESS=false` se ve la ventana del navegador mientras trabaja.
+No hay caché: cada carga consulta la web, así que se ve trabajar al scraper. Requisitos: `pip install -r backend/requirements.txt` (incluye `selenium`) y tener Google Chrome instalado; Selenium Manager descarga solo el driver. Con `GEOCODIFICADOR_NAVEGADOR=edge` se usa Edge. La casilla «Ver el navegador» del formulario de carga muestra la ventana del navegador mientras trabaja (también `GEOCODIFICADOR_HEADLESS=false`).
 
-Con `GEOCODIFICACION_ACTIVA=false` no se abre el navegador: se usa solo la caché de `data/cache/`.
+Con `GEOCODIFICACION_ACTIVA=false` no se abre el navegador y las entidades quedan sin coordenadas ni CP obtenidos por la web.
 
 ## Ficheros de la entrega 1 (Informe_XXX y Datos_XXX)
 
@@ -125,7 +125,7 @@ Los esquemas inferidos de cada fuente están en `docs/esquemas/`, las hojas de m
 - [x] Esquemas de las fuentes inferidos (`docs/esquemas/`).
 - [x] Mappings semánticos por fuente (`docs/mappings/`).
 - [x] Extractores que cargan directamente el CSV/XML/JSON de su fuente, con validación, reparación, duplicados e informe que cuadra.
-- [x] Coordenadas y CP por geocodificación (con caché versionada).
+- [x] Coordenadas y CP por geocodificación (scraping en cada carga, con casilla para ver el navegador).
 - [x] Tests con registros reales y erróneos (`backend/tests/`).
 - [ ] Entregable 2: formulario y API de carga y de búsqueda definitivos, mashup con el mapa.
 
@@ -134,4 +134,3 @@ Los esquemas inferidos de cada fuente están en `docs/esquemas/`, las hojas de m
 - El almacén se crea automáticamente al arrancar (`data/warehouse/busquify.db`).
 - La conversión UTM la hace el conversor de coordenadas (servicio HTTP) con `pyproj`.
 - Se versionan los tres datasets de referencia; los ficheros subidos por la API de carga se guardan en `data/raw/{fuente}/` pero no se versionan.
-- La caché de geocodificación (`data/cache/geocode_web.json`) sí se versiona: con ella, cargar los datasets no abre el navegador.

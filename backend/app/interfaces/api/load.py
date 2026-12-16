@@ -28,12 +28,14 @@ class SeleccionFuentes(BaseModel):
 
 
 def _ver_navegador(visible: bool) -> None:
-    """Muestra u oculta el navegador del scraper. Si el conversor no responde, la carga sigue igual
-    (y cada consulta fallará con su propio motivo en el informe)."""
+    """Muestra u oculta el navegador del scraper. Si se pidió verlo y el conversor no lo acepta, se
+    avisa en vez de cargar sin enseñarlo; si no se pidió, la carga sigue igual."""
     try:
         ConversorHTTP.ver_navegador(visible)
-    except httpx.HTTPError:
-        pass
+    except httpx.HTTPError as e:
+        if visible:
+            raise HTTPException(502, f"El conversor no ha podido mostrar el navegador ({e}). "
+                                     "¿Está arrancado con la versión actual? Reinicia los servicios.") from e
 
 
 def _informe(report: PipelineReport) -> CargaOut:

@@ -6,7 +6,7 @@
 - GET /codigo-postal   coordenadas -> CP (búsqueda inversa en gps-coordinates.net). Lo usa el extractor de la C. Valenciana.
 - GET /buscar          texto libre -> coordenadas (consultas manuales desde /docs).
 
-Todas las respuestas pasan por la caché data/cache/geocode_web.json.
+Sin caché: cada consulta de coordenadas o de CP va a la web.
 """
 
 from fastapi import FastAPI, HTTPException, Query
@@ -38,7 +38,6 @@ def coordenadas(
 ) -> dict:
     geocodificador = get_geocodificador()
     resultado = geocodificador.buscar(calle, municipio, cp, provincia, provincia_codigo)
-    geocodificador.guardar()
     if resultado is None:
         raise HTTPException(404, "No se ha podido geocodificar la dirección ni el municipio")
     return vars(resultado)
@@ -48,7 +47,6 @@ def coordenadas(
 def codigo_postal(latitud: float, longitud: float) -> dict[str, str]:
     geocodificador = get_geocodificador()
     cp = geocodificador.codigo_postal_inverso(latitud, longitud)
-    geocodificador.guardar()
     if not cp:
         raise HTTPException(404, "Sin código postal para esas coordenadas")
     return {"codigo_postal": cp}
@@ -65,7 +63,6 @@ def navegador(visible: bool) -> dict[str, bool]:
 def buscar(q: str = Query(..., min_length=3, max_length=500)) -> dict[str, float]:
     geocodificador = get_geocodificador()
     punto = geocodificador.buscar_texto(" ".join(q.split()))
-    geocodificador.guardar()
     if punto is None:
         raise HTTPException(404, "No se ha encontrado la dirección")
     return {"latitud": punto[0], "longitud": punto[1]}

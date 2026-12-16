@@ -17,7 +17,7 @@ backend/app/aplicacion/extractores/      (2) cargar(): fichero -> list[dict]
                                  (3) extraer(): registro -> esquema global  [semántico]
         │   ├── comun.py             validaciones y reparaciones
         │   ├── backend/app/servicios/conversor/utm.py   UTM -> WGS84
-        │   └── backend/app/servicios/conversor/geocodificador.py      dirección -> coordenadas / CP (caché y validación)
+        │   └── backend/app/servicios/conversor/geocodificador.py      dirección -> coordenadas / CP (validación)
         │
 backend/app/aplicacion/cargar.py      (4) orquesta y cuenta
 backend/app/infraestructura/persistencia/almacen.py        (5) inserta / actualiza (códigos autogenerados)
@@ -39,7 +39,6 @@ frontend/                        (8) búsqueda, mapa y carga
 | `data/raw/catalunya/Entitats_ONGD_pretty.xml` | Dataset de Catalunya (XML, 765 `<entitat>`). | Igual. |
 | `data/raw/valenciana/entidades_CV.csv` | Dataset de la Comunitat Valenciana (CSV, 1.697 filas). | Igual. Los ficheros subidos por la API de carga también se guardan aquí, con fecha delante, pero no se versionan. |
 | `data/ref/municipios.csv` | Relación de municipios del INE a 1-1-2026 (`CPRO;CMUN;NOMBRE`, 8.132 filas). | Tabla de referencia **externa** para restaurar nombres de municipios (Catalunya), dar el nombre oficial (Valencia, Canarias) y deducir la provincia de un municipio. |
-| `data/cache/geocode_web.json` | Caché de respuestas del visor de CartoCiudad y de las búsquedas inversas de gps-coordinates.net (Selenium). | La consulta el geocodificador antes de pedir nada por red. Se versiona para que cargar no dependa de Internet. |
 | `data/demo/{canarias.json,catalunya.xml,valenciana.csv}` | Los tres datasets de la demo (12 registros cada uno). | Demo principal: vaciar la base, cargarlos y revisar los rechazados con `docs/consultas_demo.sql`. |
 | `data/pruebas/*_errores.*` | Un fichero por fuente con errores puestos a propósito. Cada fila es un tipo de error. | Para enseñar el informe en la demo: `python -m app.cli cargar …`. Resultados esperados en `docs/demo.md`. |
 | `data/warehouse/busquify.db` | El almacén SQLite. | Lo crea la app al arrancar. No se versiona. |
@@ -48,7 +47,7 @@ frontend/                        (8) búsqueda, mapa y carga
 
 - **Datasets dentro del repositorio, en `data/raw/{fuente}/`.** La demo y la carga inicial no dependen de descargar nada, y cualquiera que clone el proyecto tiene los mismos datos. Hay una subcarpeta por fuente porque la API de carga guarda ahí también los ficheros que se suben, así se sabe siempre de qué fuente es cada uno.
 - **La tabla del INE como fichero local, no consultada por Internet.** Es una fuente oficial y **fechada** (1-1-2026), así que el resultado es reproducible: la misma carga da siempre lo mismo y funciona sin red. *Alternativa descartada: consultar un servicio web en cada carga, que añade una dependencia externa y resultados que pueden cambiar.*
-- **La caché de geocodificación versionada.** Cada búsqueda con Selenium tarda unos segundos (más la pausa entre búsquedas): geocodificarlo todo tarda horas. Sin caché, la demo sería inviable y cada recarga volvería a cargar el servicio público. Además, las coordenadas no cambian entre ejecuciones.
+- **Sin caché de geocodificación.** Cada carga consulta la web con Selenium, de modo que en la demo se ve el scraper trabajar (casilla «Ver el navegador»). A cambio, cargar es más lento (unos segundos por búsqueda).
 - **Ficheros de errores aparte (`data/pruebas/`).** Los datasets reales no traen registros irrecuperables (0 erróneos), pero el enunciado avisa de que los de evaluación sí. Con un fichero por fuente y un error por fila se puede **enseñar** cada tipo de error y su tratamiento, de forma controlada.
 
 ---
@@ -211,7 +210,7 @@ frontend/                        (8) búsqueda, mapa y carga
 | Archivo | Qué hace | Cómo |
 | --- | --- | --- |
 | `servicios/conversor/utm.py` | `utm_a_wgs84(x, y, huso)` → `(lat, lon)` o `None`. | Con `pyproj`: `Transformer.from_crs(25800 + huso, 4326, always_xy=True)` (ETRS89 UTM → WGS84). El transformador se cachea. El conversor lo expone en `GET /utm`. |
-| `servicios/conversor/geocodificador.py` | Geocodificación con Selenium sobre el visor de CartoCiudad (y gps-coordinates.net para la inversa): scrapers, caché y validación de resultados. | Ver los detalles a continuación. |
+| `servicios/conversor/geocodificador.py` | Geocodificación con Selenium sobre el visor de CartoCiudad (y gps-coordinates.net para la inversa): scrapers y validación de resultados. | Ver los detalles a continuación. |
 
 Detalles de `servicios/conversor/geocodificador.py`:
 
@@ -221,11 +220,9 @@ Detalles de `servicios/conversor/geocodificador.py`:
   - **Descarta** un resultado si su CP es de otra provincia, o si se buscó una calle y apareció en **otro municipio** (`_mismo_municipio`: "Fonollar 14, Barcelona" encontrado en Badalona es un falso positivo).
 - **`codigo_postal_inverso(lat, lon)`**: el visor de CartoCiudad no tiene búsqueda inversa, así que se usa gps-coordinates.net (`ScraperGpsCoordinates`: rellena latitud y longitud y pulsa «Get Address») → CP de la dirección devuelta.
 - **`_consultar(texto, municipio)`** (y `_pedir`, común con la inversa):
-  - la clave es `cartociudad|search|<texto>|<municipio>` o `reverse|<lat>,<lon>`;
-  - si está en la caché, la devuelve sin red;
-  - si no, y la geocodificación está activa: pregunta al visor con Selenium (`ScraperCartoCiudad`, con una pausa de 1 s entre búsquedas): escribe el texto en el buscador, lee de la pantalla la lista de candidatos del autocompletado, pulsa el del municipio buscado (si hay varios, el del mismo número de portal) y lee las coordenadas del globo que aparece en el mapa (`Lon: … Lat: …`). Si el candidato es un municipio, el visor no muestra globo: se activa su herramienta "Obtener dirección en un punto del mapa" y se pulsa el centro del mapa. El visor no muestra el CP: el de una calle se obtiene después por geocodificación inversa en gps-coordinates.net. Guarda lat, lon, la dirección y el municipio.
-  - Las respuestas «no encontrado» también se cachean. Los fallos del navegador o de la red no; y un lugar fuera de España se trata como fallo del scraper.
-- **`guardar()`**: escribe la caché cada 25 consultas nuevas y al final de cada carga (escritura atómica: fichero `.tmp` + `replace`).
+  - si la geocodificación está activa: pregunta al visor con Selenium (`ScraperCartoCiudad`, con una pausa de 1 s entre búsquedas): escribe el texto en el buscador, lee de la pantalla la lista de candidatos del autocompletado, pulsa el del municipio buscado (si hay varios, el del mismo número de portal) y lee las coordenadas del globo que aparece en el mapa (`Lon: … Lat: …`). Si el candidato es un municipio, el visor no muestra globo: se activa su herramienta "Obtener dirección en un punto del mapa" y se pulsa el centro del mapa. El visor no muestra el CP: el de una calle se obtiene después por geocodificación inversa en gps-coordinates.net. Guarda lat, lon, la dirección y el municipio.
+  - Un fallo del navegador o de la red devuelve `None`, y un lugar fuera de España se trata como fallo del scraper.
+- **`ver_navegador(visible)`**: lo llama la API de carga antes de cada carga (casilla del formulario, `PUT /navegador`); si cambia el modo, cierra los navegadores y los reabre con o sin ventana.
 - **`get_geocodificador()`**: instancia única (`lru_cache`) configurada con `Settings`.
 
 ### Por qué así
@@ -235,7 +232,6 @@ Detalles de `servicios/conversor/geocodificador.py`:
 - **Geocodificar en la carga, no al consultar.** El enunciado pide que las entidades estén **en el almacén** con su longitud y latitud. Así la búsqueda por zona del mapa (`bbox`) funciona con SQL y consultar no depende de la red.
 - **Dos intentos (dirección → municipio).** Una coordenada aproximada **marcada con aviso** es más útil que ninguna: la entidad aparece en el mapa en su municipio y el informe dice que no es exacta.
 - **Descartar falsos positivos (otra provincia u otro municipio).** Un geocodificador devuelve «lo más parecido», aunque esté en otra ciudad. Preferimos una coordenada aproximada correcta a una exacta equivocada.
-- **Caché pequeña, escrita cada 25 consultas y de forma atómica.** Guardar solo lat, lon, CP y ciudad deja un fichero pequeño que se puede versionar. Guardar cada 25 no pierde el trabajo si la carga se interrumpe. La escritura atómica evita un fichero corrupto. Las respuestas vacías se cachean para no repetir consultas que ya fallaron. Los errores de red no se cachean, para reintentarlos.
 - **Pausa de 1 s entre búsquedas y un solo navegador reutilizado.** Para no saturar la web, y porque abrir un navegador por búsqueda multiplicaría el tiempo.
 - **Se puede desactivar (`GEOCODIFICACION_ACTIVA=false`).** Los tests y las cargas sin red deben ser deterministas y rápidos.
 
@@ -261,7 +257,7 @@ Pasos de `cargar_fuente`:
    - si no, `upsert_entidad` dentro de un **savepoint** (`begin_nested`): si falla la base de datos, solo se deshace ese registro;
    - `correctos += 1` y, si hubo algún `reparado`, `reparados += 1`.
 5. Estado `completada` (o `fallida` si no se pudo cargar nada o el fichero es ilegible).
-6. En `finally`: guarda la caché del geocodificador y los totales e incidencias (JSON) en `cargas`.
+6. En `finally`: guarda los totales e incidencias (JSON) en `cargas`.
 
 Detalles de `infraestructura/persistencia/almacen.py`:
 
@@ -293,7 +289,7 @@ Detalles de `infraestructura/persistencia/almacen.py`:
 | --- | --- | --- |
 | `infraestructura/persistencia/modelos.py` | Tablas del esquema global (SQLAlchemy 2). | Ver los detalles a continuación. |
 | `infraestructura/persistencia/db.py` | Conexión y migración. | `engine` y `SessionLocal` a partir de `DATABASE_URL`. `migrate_schema()`: si detecta un almacén con el esquema antiguo (localidades sin provincia o entidades con columna `id`), lo rehace vacío. Si a `cargas` le falta `duplicados`, la añade. `get_session()` da una sesión por petición HTTP. |
-| `config.py` | Configuración. | `pydantic-settings`: lee variables de entorno o `.env` (`DATABASE_URL`, `RAW_DATA_DIR`, `GEOCODIFICACION_ACTIVA`, `GEOCODIFICADOR_NAVEGADOR`, `GEOCODIFICADOR_HEADLESS`, `GEOCACHE_PATH`, `CONVERSOR_URL`, `WRAPPER_URLS`, `BUSQUEDA_URL`, `CARGA_URL`, `WEB_URL`, `HOST`…). |
+| `config.py` | Configuración. | `pydantic-settings`: lee variables de entorno o `.env` (`DATABASE_URL`, `RAW_DATA_DIR`, `GEOCODIFICACION_ACTIVA`, `GEOCODIFICADOR_NAVEGADOR`, `GEOCODIFICADOR_HEADLESS`, `CONVERSOR_URL`, `WRAPPER_URLS`, `BUSQUEDA_URL`, `CARGA_URL`, `WEB_URL`, `HOST`…). |
 | `interfaces/api/esquemas.py` | Contratos JSON de la API (Pydantic). | `EntidadOut`, `PaginatedEntidades`, `CargaOut`, `CargaResumen`, `IncidenciaOut`. `from_attributes=True` permite construirlos directamente desde los modelos. |
 
 Tablas de `infraestructura/persistencia/modelos.py`:
@@ -371,11 +367,11 @@ Swagger, generado automáticamente: `http://127.0.0.1:8001/docs` (búsqueda) y `
 
 | Archivo | Qué comprueba |
 | --- | --- |
-| `conftest.py` | Prepara el entorno: base de datos temporal, `RAW_DATA_DIR` vacío (la app no autocarga), geocodificación desactivada con una caché vacía propia, fixtures `sesion` (SQLite en memoria) e `informe`. |
+| `conftest.py` | Prepara el entorno: base de datos temporal, `RAW_DATA_DIR` vacío (la app no autocarga), geocodificación desactivada, fixtures `sesion` (SQLite en memoria) e `informe`. |
 | `fixtures/` | Registros **reales** de cada fuente, elegidos por su problema concreto, más registros rotos añadidos a propósito. |
 | `test_carga_ficheros.py` | Que `cargar` de cada extractor devuelve los campos del origen sin interpretarlos, y que Canarias rechaza un JSON que no es lista. |
 | `test_comun.py` | Cada reparación con casos reales: teléfonos, emails, URL, CP, separación de palabras, artículo pospuesto, tabla del INE. |
-| `test_geocoder.py` | Con un geocodificador falso: descarte de la calle homónima y de otra provincia, y uso de la caché. |
+| `test_geocoder.py` | Con un geocodificador falso: descarte de la calle homónima y de otra provincia, y el CP de una calle por la inversa. |
 | `test_extractor_{valenciana,catalunya,canarias}.py` | El mapping atributo por atributo, el ámbito valor por valor, las incidencias esperadas y que el informe cuadra. |
 | `test_pipeline.py` | Que recargar no duplica, que los códigos son autogenerados y estables, que localidades y provincias se comparten (Madrid desde dos fuentes es una sola), el historial, que un fichero roto da "fallida", y la API de carga. |
 | `test_health.py`, `test_search.py` | Estado del servicio y búsqueda con el almacén vacío. |

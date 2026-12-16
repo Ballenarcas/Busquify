@@ -223,7 +223,7 @@ Cómo funciona el geocodificador:
 1. Busca la **dirección** (calle + número + municipio + CP).
 2. Si no la encuentra, busca el **municipio** y lo marca como aproximado (aviso).
 3. **Rechaza los falsos positivos**: un resultado cuyo CP es de otra provincia, o una calle con el mismo nombre encontrada en **otro municipio** ("Fonollar 14, Barcelona" encontrada en Badalona).
-4. Usa **Selenium** para manejar el visor de CartoCiudad (y gps-coordinates.net para el CP a partir de coordenadas) como lo haría una persona, con una pausa entre búsquedas, y **guarda cada respuesta en una caché** (`data/cache/geocode_web.json`). La primera carga completa tarda horas; con la caché versionada, las siguientes no abren el navegador.
+4. Usa **Selenium** para manejar el visor de CartoCiudad (y gps-coordinates.net para el CP a partir de coordenadas) como lo haría una persona, con una pausa entre búsquedas. No hay caché: cada carga consulta la web, y desde el formulario de carga se puede marcar «Ver el navegador» para verlo trabajar.
 
 El **código postal** que falta se obtiene del mismo servicio: de la dirección encontrada en Canarias y por geocodificación inversa de las coordenadas en Valencia.
 

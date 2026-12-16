@@ -116,13 +116,7 @@ def test_conversor_utm_a_wgs84() -> None:
     assert 39.4 < punto["latitud"] < 39.5 and -0.4 < punto["longitud"] < -0.3
 
 
-def test_conversor_usa_su_cache_sin_abrir_el_navegador(tmp_path, monkeypatch) -> None:
-    from app.servicios.conversor import geocodificador as g
-
-    cache = tmp_path / "geo.json"
-    cache.write_text(json.dumps({"reverse|39.000000,-0.500000": {"lat": 39.0, "lon": -0.5, "direccion": "Calle Colón, 46001 València, Spain", "address": {"postcode": "46001", "city": "València"}}}), encoding="utf-8")
-    monkeypatch.setattr(g, "get_geocodificador", lambda: g.Geocodificador(cache, activo=False))
-    monkeypatch.setattr(conversor, "get_geocodificador", g.get_geocodificador)
+def test_conversor_responde_404_sin_navegador() -> None:
     cliente = TestClient(conversor.app)
-    assert cliente.get("/codigo-postal", params={"latitud": 39.0, "longitud": -0.5}).json() == {"codigo_postal": "46001"}
-    assert cliente.get("/codigo-postal", params={"latitud": 40.0, "longitud": -3.0}).status_code == 404
+    assert cliente.get("/codigo-postal", params={"latitud": 39.0, "longitud": -0.5}).status_code == 404
+    assert cliente.put("/navegador", params={"visible": True}).json() == {"visible": True}

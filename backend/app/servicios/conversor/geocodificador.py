@@ -1,4 +1,4 @@
-"""Geocodificación con un scraper Selenium sobre el visor de CartoCiudad (IGN/CNIG), con caché en disco.
+"""Geocodificación con un scraper Selenium sobre el visor de CartoCiudad (IGN/CNIG).
 
 No se usa ninguna API de geocodificación: un navegador real (Chrome o Edge, controlado con
 Selenium) abre https://www.cartociudad.es/visor/, escribe la dirección en el buscador, elige el
@@ -6,20 +6,14 @@ candidato del municipio buscado y lee lo que muestra la pantalla (texto del cand
 coordenadas del globo del mapa). El visor no muestra el CP: el de una calle se obtiene por
 geocodificación inversa de sus coordenadas en gps-coordinates.net, también leyendo la pantalla.
 
-- Cada consulta se guarda en data/cache/geocode_web.json ('visor|search|texto|municipio'):
-  la segunda carga del mismo fichero no abre el navegador, y la caché se versiona para que la
-  demo sea instantánea.
-- Se cachean también los "no encontrado", para no repetir búsquedas que ya fallaron. Los errores
-  del navegador o de red (tiempo agotado, web caída) NO se cachean: se reintentan en otra carga.
-- El navegador solo se arranca si hace falta (primera consulta que no está en la caché).
+- No hay caché: cada consulta va a la web, así que en cada carga se ve trabajar al scraper.
+- El navegador se arranca en la primera consulta y se reutiliza para las siguientes.
 - Geocodificación inversa (CP de unas coordenadas: CV y calles encontradas en el visor):
   https://www.gps-coordinates.net/ (se rellenan latitud y longitud, se pulsa "Get Address" y se lee
-  el CP de la dirección que muestra). Clave en la caché: 'reverse|lat,lon'. Ese navegador solo se
-  abre si hace falta una inversa que no está en la caché.
+  el CP de la dirección que muestra). Ese navegador solo se abre si hace falta una inversa.
 """
 
 import atexit
-import json
 import logging
 import math
 import re
@@ -29,7 +23,6 @@ import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from ...config import get_settings
@@ -37,7 +30,6 @@ from ...config import get_settings
 log = logging.getLogger(__name__)
 
 URL_CARTOCIUDAD = "https://www.cartociudad.es/visor/"
-PREFIJO_VISOR = "visor|"  # claves de la caché del scraper del visor (lectura de pantalla)
 URL_GPS = "https://www.gps-coordinates.net/"  # solo para la geocodificación inversa
 INTERVALO = 1.0  # segundos mínimos entre búsquedas, para no saturar la web
 ESPERA_MAX = 15.0  # segundos máximos esperando a que la web muestre el resultado
@@ -59,12 +51,12 @@ class Resultado:
 
 
 class ErrorScraper(Exception):
-    """La web no ha respondido como se esperaba (no se cachea: se reintentará)."""
+    """La web no ha respondido como se esperaba."""
 
 
 def _crear_driver(navegador: str, headless: bool):
     """Navegador controlado con Selenium."""
-    # Import aquí: sin Selenium instalado se puede cargar todo lo que ya esté en la caché.
+    # Import aquí: sin Selenium instalado el resto del conversor (UTM) sigue funcionando.
     from selenium import webdriver
 
     opciones = webdriver.EdgeOptions() if navegador == "edge" else webdriver.ChromeOptions()
@@ -461,7 +453,7 @@ def _en_espana(direccion: str | None) -> bool:
 
 
 def _interpretar(lat: str | None, lon: str | None, direccion: str | None) -> dict[str, Any] | None:
-    """Convierte lo leído en la página al formato que usa el geocodificador (y que se cachea)."""
+    """Convierte lo leído en la página al formato que usa el geocodificador ."""
     try:
         latitud, longitud = float(lat), float(lon)
     except (TypeError, ValueError):
@@ -479,28 +471,13 @@ def _interpretar(lat: str | None, lon: str | None, direccion: str | None) -> dic
 
 
 class Geocodificador:
-    def __init__(self, cache_path: Path, activo: bool, navegador: str = "chrome",
-                 headless: bool = True) -> None:
-        self.cache_path = cache_path
+    def __init__(self, activo: bool, navegador: str = "chrome", headless: bool = True) -> None:
         self.activo = activo
-        # Los navegadores no se abren hasta la primera consulta que no está en la caché.
+        # Los navegadores no se abren hasta la primera consulta, y luego se reutilizan.
         self.scraper = ScraperCartoCiudad(navegador, headless)
         self.inverso = ScraperGpsCoordinates(navegador, headless)
         self._lock = threading.Lock()
         self._ultima = 0.0
-        self._cache: dict[str, Any] = {}
-        self._pendientes = 0
-        if cache_path.is_file():
-            self._cache = json.loads(cache_path.read_text(encoding="utf-8"))
-            # Se olvidan las búsquedas antiguas de gps-coordinates.net ('search|...', ya solo se usa
-            # para la inversa) y las inversas fuera de España (el "New York" de ejemplo de la página).
-            # Tampoco valen las de la versión anterior del scraper ('cartociudad|...'), que leía las
-            # respuestas internas de la página en vez de la pantalla.
-            malos = [k for k, v in self._cache.items() if not k.startswith(PREFIJO_VISOR)
-                     and not (k.startswith("reverse|") and (v is None or _en_espana(v.get("direccion"))))]
-            for k in malos:
-                del self._cache[k]
-            self._pendientes = len(malos)
 
     # ------------------------------------------------------------------ API
     def buscar(self, calle: str | None, municipio: str | None, cp: str | None,
@@ -563,29 +540,24 @@ class Geocodificador:
 
     def codigo_postal_inverso(self, latitud: float, longitud: float) -> str | None:
         """CP de unas coordenadas (geocodificación inversa con gps-coordinates.net)."""
-        clave = f"reverse|{latitud:.6f},{longitud:.6f}"
-        lugar = self._pedir(clave, f"{latitud:.6f},{longitud:.6f}",
-                            lambda: self.inverso.inversa(latitud, longitud))
+        lugar = self._pedir(f"{latitud:.6f},{longitud:.6f}", lambda: self.inverso.inversa(latitud, longitud))
         cp = ((lugar or {}).get("address") or {}).get("postcode") if isinstance(lugar, dict) else None
         return cp if cp and len(cp) == 5 and cp.isdigit() else None
 
     # ------------------------------------------------------------ interno
     def _consultar(self, texto: str, municipio: str | None = None) -> Any:
-        """Resultado del visor de CartoCiudad para un texto, con caché: [lugar] o [] (no encontrado),
-        donde lugar = {"lat", "lon", "direccion", "address": {"postcode", "city"}}.
-        Clave: 'visor|search|texto|municipio' (el municipio elige el candidato).
+        """Resultado del visor de CartoCiudad para un texto: [lugar] o [] (no encontrado), donde
+        lugar = {"lat", "lon", "direccion", "address": {"postcode", "city"}}. El municipio elige el candidato.
 
         El visor no muestra el CP: si el lugar es una calle, se completa con la geocodificación
-        inversa de sus coordenadas (gps-coordinates.net, con su propia caché).
+        inversa de sus coordenadas (gps-coordinates.net).
         """
-        clave = f"{PREFIJO_VISOR}search|{' '.join(texto.split()).casefold()}"
-        clave += f"|{' '.join(municipio.split()).casefold()}" if municipio else ""
 
         def pedir():
             lugar = self.scraper.buscar(texto, municipio)
             return [lugar] if lugar else []
 
-        datos = self._pedir(clave, texto, pedir)
+        datos = self._pedir(texto, pedir)
         if not datos or datos[0].get("tipo") != "callejero" or (datos[0].get("address") or {}).get("postcode"):
             return datos
         lugar = datos[0]
@@ -595,58 +567,41 @@ class Geocodificador:
         calle, _, resto = lugar["direccion"].partition(", ")
         return [{**lugar, "direccion": f"{calle}, {cp} {resto}", "address": {**lugar["address"], "postcode": cp}}]
 
-    def _pedir(self, clave: str, texto: str, pedir) -> Any:
-        """Valor de la caché o, si no está, el de pedir() (al navegador), que se guarda."""
-        if clave in self._cache:
-            return self._cache[clave]
+    def _pedir(self, texto: str, pedir) -> Any:
+        """Lanza pedir() en el navegador (una consulta a la vez y como mínimo INTERVALO entre ellas)."""
         if not self.activo:
             return None
         with self._lock:
-            if clave in self._cache:
-                return self._cache[clave]
             espera = INTERVALO - (time.monotonic() - self._ultima)
             if espera > 0:
                 time.sleep(espera)
             try:
-                datos = pedir()
+                return pedir()
             except ErrorScraper as e:
                 log.warning("Geocodificación web fallida para '%s': %s", texto, e)
-                return None  # No se cachea: se reintentará en la próxima carga.
+                return None
             except Exception as e:  # noqa: BLE001 - p. ej. Selenium o el navegador no instalados
                 log.error("No se puede usar el navegador para geocodificar (%s). "
-                          "Se desactiva la geocodificación web en esta ejecución.", e)
+                          "Se desactiva la geocodificación web hasta la próxima carga.", e)
                 self.activo = False
                 return None
             finally:
                 self._ultima = time.monotonic()
-            self._cache[clave] = datos
-            self._pendientes += 1
-            if self._pendientes >= 25:
-                self.guardar()
-            return datos
-
-    def guardar(self) -> None:
-        """Escribe la caché a disco (cada 25 consultas nuevas y al terminar cada carga)."""
-        if not self._pendientes:
-            return
-        self._pendientes = 0
-        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.cache_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self._cache, ensure_ascii=False, indent=0), encoding="utf-8")
-        tmp.replace(self.cache_path)
 
     def ver_navegador(self, visible: bool) -> None:
         """Muestra u oculta la ventana del navegador (casilla del formulario de carga, para la demo).
-        Si cambia el modo, se cierran los navegadores abiertos: la siguiente consulta los reabre así."""
+        Lo llama la API de carga antes de cada carga. Si cambia el modo, se cierran los navegadores
+        abiertos y la siguiente consulta los reabre así. También reactiva la geocodificación si un
+        fallo del navegador la había desactivado en la carga anterior."""
         with self._lock:
+            self.activo = get_settings().geocodificacion_activa
             for scraper in (self.scraper, self.inverso):
                 if scraper.headless == visible:
                     scraper.cerrar()
                     scraper.headless = not visible
 
     def cerrar(self) -> None:
-        """Guarda la caché y cierra los navegadores."""
-        self.guardar()
+        """Cierra los navegadores."""
         self.scraper.cerrar()
         self.inverso.cerrar()
 
@@ -805,7 +760,6 @@ def _distancia_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 @lru_cache
 def get_geocodificador() -> Geocodificador:
     s = get_settings()
-    g = Geocodificador(s.geocache_path, s.geocodificacion_activa, s.geocodificador_navegador,
-                       s.geocodificador_headless)
+    g = Geocodificador(s.geocodificacion_activa, s.geocodificador_navegador, s.geocodificador_headless)
     atexit.register(g.cerrar)
     return g

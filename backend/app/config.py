@@ -42,7 +42,6 @@ class Settings(BaseSettings):
     # GEOCODIFICADOR_HEADLESS=false abre la ventana del navegador (para verlo en la demo).
     geocodificador_navegador: str = "chrome"
     geocodificador_headless: bool = True
-    geocache_path: Path = DATA_DIR / "cache" / "geocode_web.json"
     # Clasificación del ámbito de las entidades de Catalunya con IA (Gemini, con GEMINI_API_KEY).
     # Sin clave o con CLASIFICACION_IA_ACTIVA=false se usa el ámbito por defecto (o el que ya
     # esté en la caché).

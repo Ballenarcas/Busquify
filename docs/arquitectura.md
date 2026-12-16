@@ -52,7 +52,7 @@ flowchart TB
 | **Wrapper_CAN** | `app.servicios.wrappers.canarias:app` (:8101) | Lee el JSON de Canarias y lo sirve paginado en `GET /registros`; `POST /registros` traduce un fichero que se le envía. |
 | **Wrapper_CAT** | `app.servicios.wrappers.catalunya:app` (:8102) | Lo mismo con el XML de Catalunya. |
 | **Wrapper_CV** | `app.servicios.wrappers.valenciana:app` (:8103) | Lo mismo con el CSV de la Comunitat Valenciana. |
-| **Conversor de coordenadas** | `app.servicios.conversor:app` (:8100) | `GET /coordenadas`: dirección → coordenadas y CP, con **Selenium** sobre el visor de CartoCiudad (material de apoyo de la asignatura), validación y caché. `GET /utm`: UTM ETRS89 → WGS84 con pyproj. `GET /codigo-postal`: coordenadas → CP (Selenium sobre gps-coordinates.net, porque el visor no tiene búsqueda inversa). `GET /buscar`: texto libre → coordenadas. |
+| **Conversor de coordenadas** | `app.servicios.conversor:app` (:8100) | `GET /coordenadas`: dirección → coordenadas y CP, con **Selenium** sobre el visor de CartoCiudad (material de apoyo de la asignatura), y validación. `GET /utm`: UTM ETRS89 → WGS84 con pyproj. `GET /codigo-postal`: coordenadas → CP (Selenium sobre gps-coordinates.net, porque el visor no tiene búsqueda inversa). `GET /buscar`: texto libre → coordenadas. |
 
 La API de búsqueda y la de carga comparten el almacén (SQLite en modo WAL, para que una carga no
 bloquee las búsquedas), pero son servicios independientes: se puede parar una sin afectar a la otra.
@@ -109,7 +109,7 @@ flowchart LR
 | **Infraestructura** | `backend/app/infraestructura/` | Implementaciones de los puertos: almacén SQLAlchemy con el modelo de tablas (`persistencia/`), clientes HTTP de los wrappers y del conversor (`http.py`), clasificador de ámbito con IA (`clasificador_ambito.py`). | Aplicación y dominio. |
 | **Interfaces** | `backend/app/interfaces/api/`, `backend/app/cli.py` | Adaptadores de entrada: routers REST (búsqueda, carga, salud) y CLI. Traducen HTTP o argumentos a casos de uso; no tienen SQL ni reglas. | Aplicación (y la composición). |
 | **Composición** | `backend/app/composicion.py`, `api_busqueda.py`, `api_carga.py` | El único sitio que elige las implementaciones de cada puerto y monta los casos de uso. | Todo. |
-| **Servicios** | `backend/app/servicios/` | Los procesos aparte del diagrama: `wrappers/` y `conversor/` (Selenium, pyproj, caché). | Dominio, aplicación e infraestructura. |
+| **Servicios** | `backend/app/servicios/` | Los procesos aparte del diagrama: `wrappers/` y `conversor/` (Selenium, pyproj). | Dominio, aplicación e infraestructura. |
 
 La regla de dependencias **se comprueba en los tests** (`tests/test_arquitectura.py`): el dominio no
 importa nada de fuera ni ningún framework, y la aplicación no importa infraestructura, interfaces,
@@ -153,7 +153,7 @@ El informe siempre cumple `total = correctos + erróneos + duplicados`.
 - **El mashup es cliente de la API de búsqueda** y de nada más: pinta lo que ella devuelve. Las
   coordenadas se obtienen en la carga, así que el mapa no geocodifica ni escribe en el almacén.
 - **Selenium para geocodificar** (visor de CartoCiudad; gps-coordinates.net solo para el CP inverso), la técnica del seminario de la asignatura.
-  Para no depender de la web en cada recarga, cada respuesta se guarda en `data/cache/geocode_web.json`.
+  No hay caché: cada carga consulta la web, y la casilla «Ver el navegador» del formulario de carga permite verlo.
 - **Puertos e inyección de dependencias** en lugar de importar la infraestructura desde los
   extractores. Así se prueban con implementaciones falsas y la tecnología se puede cambiar sin tocar
   el mapping.

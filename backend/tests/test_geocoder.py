@@ -1,4 +1,4 @@
-"""Geocodificador (scraper Selenium de CartoCiudad): caché persistente, lectura de la web y descarte
+"""Geocodificador (scraper Selenium de CartoCiudad): lectura de la web y descarte
 de resultados incoherentes. Sin red ni navegador: se simula lo que devolvería la web."""
 
 import json
@@ -26,7 +26,7 @@ def geocodificador_falso(tmp_path, respuestas):
     respuestas: lista (cada búsqueda devuelve la siguiente) o dict {inicio del texto buscado: respuesta}
     (las búsquedas que no empiezan por ninguna clave no encuentran nada).
     """
-    g = Geocodificador(tmp_path / "cache.json", activo=False)
+    g = Geocodificador(activo=False)
     g.buscadas = []
     if isinstance(respuestas, dict):
         def consultar(texto, municipio=None):
@@ -71,16 +71,6 @@ def test_resultado_de_otra_provincia_se_descarta(tmp_path) -> None:
     assert g.buscar("Calle Mayor 1", "Antigua", None, "Las Palmas", "35") is None
 
 
-def test_cache_persistente_evita_abrir_el_navegador(tmp_path) -> None:
-    ruta = tmp_path / "cache.json"
-    ruta.write_text(json.dumps({"visor|search|carrer de prova 1, valència": respuesta(
-        39.0, -0.5, "CALLE PROVA 1, 46001 València, Spain")}), encoding="utf-8")
-    # activo=False: si no estuviera en la caché, devolvería None sin abrir el navegador.
-    g = Geocodificador(ruta, activo=False)
-    assert g.buscar_texto("Carrer de Prova 1, València") == (39.0, -0.5)
-    assert g.buscar_texto("Otra calle") is None
-
-
 def test_calle_de_un_barrio_cercano_se_acepta(tmp_path) -> None:
     g = geocodificador_falso(tmp_path, {
         "Calle El Drago": respuesta(28.478262, -16.3089381, "Calle el Drago, 38207 La Cuesta, Spain"),  # barrio
@@ -88,22 +78,6 @@ def test_calle_de_un_barrio_cercano_se_acepta(tmp_path) -> None:
     })
     r = g.buscar("Calle El Drago 6", "La Laguna", None, "Santa Cruz de Tenerife", "38")
     assert (r.precision, r.codigo_postal) == ("direccion", "38207") and r.nota
-
-
-def test_cache_olvida_busquedas_antiguas_e_inversas_fuera_de_espana(tmp_path) -> None:
-    ruta = tmp_path / "cache.json"
-    bueno = respuesta(39.0, -0.5, "Carrer de Prova, 1, 46001 València, Spain")
-    malo = {"lat": 39.46, "lon": -0.39, "direccion": "New York", "address": {"postcode": None, "city": None}}
-    ruta.write_text(json.dumps({"visor|search|prova 1|valència": bueno, "search|prova 1": bueno,
-                                "cartociudad|search|prova 1|valència": bueno,  # scraper antiguo (red)
-                                "reverse|39.000000,-0.500000": bueno[0], "reverse|39.460000,-0.390000": malo,
-                                "reverse|39.100000,-0.500000": None}), encoding="utf-8")
-    g = Geocodificador(ruta, activo=False)
-    assert set(g._cache) == {"visor|search|prova 1|valència", "reverse|39.000000,-0.500000",
-                             "reverse|39.100000,-0.500000"}
-    # La inversa sale de la caché sin abrir el navegador (activo=False).
-    assert g.codigo_postal_inverso(39.0, -0.5) == "46001"
-    assert g.codigo_postal_inverso(39.1, -0.5) is None
 
 
 def test_interpretar_la_inversa_de_gps_coordinates() -> None:
@@ -259,22 +233,26 @@ def test_visor_elige_el_candidato_del_municipio() -> None:
     assert _elegir_candidato(portales, "Barcelona", "Carrer Centre 10, Barcelona")["id"] == "p10"
 
 
-def test_cp_de_la_calle_por_inversa(tmp_path) -> None:
-    """El visor no muestra el CP: el de una calle sale de la inversa (gps-coordinates.net, en caché)."""
-    ruta = tmp_path / "cache.json"
+def test_cp_de_la_calle_por_inversa(monkeypatch) -> None:
+    """El visor no muestra el CP: el de una calle sale de la inversa (gps-coordinates.net)."""
     calle = _lugar_visor(_candidato_visor("t1", "CAMINO REAL 132, Agua García (Tacoronte)",
                                           "CAMINO REAL 132, Agua García (Tacoronte)"), 28.47, -16.39)
     inversa = {"lat": 28.47, "lon": -16.39, "direccion": "Camino Real, 132, 38355 Tacoronte, Spain",
                "address": {"postcode": "38355", "city": "Tacoronte"}}
-    ruta.write_text(json.dumps({"visor|search|real 132, tacoronte, españa|tacoronte": [calle],
-                                "reverse|28.470000,-16.390000": inversa}), encoding="utf-8")
-    g = Geocodificador(ruta, activo=False)
+    g = Geocodificador(activo=True)
+    monkeypatch.setattr(g.scraper, "buscar", lambda texto, municipio=None: calle)
+    monkeypatch.setattr(g.inverso, "inversa", lambda lat, lon: inversa)
+    monkeypatch.setattr("app.servicios.conversor.geocodificador.INTERVALO", 0)
     lugar = g._consultar("Real 132, Tacoronte, España", municipio="Tacoronte")[0]
     assert lugar["address"]["postcode"] == "38355"
     assert lugar["direccion"] == "CAMINO REAL 132, 38355 Tacoronte, Spain"
-    assert g._consultar("Real 132, Tacoronte, España") is None  # sin municipio: otra clave
-    assert g._cache["visor|search|real 132, tacoronte, españa|tacoronte"][0]["address"]["postcode"] is None
 
+
+def test_sin_geocodificacion_no_abre_el_navegador() -> None:
+    g = Geocodificador(activo=False)
+    assert g.buscar_texto("Carrer de Prova 1, València") is None
+    assert g.codigo_postal_inverso(39.0, -0.5) is None
+    assert g.scraper._driver is None and g.inverso._driver is None
 
 def test_se_prueba_la_calle_sin_tipo_de_via(tmp_path) -> None:
     g = geocodificador_falso(tmp_path, {})

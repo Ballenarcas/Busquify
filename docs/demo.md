@@ -6,8 +6,7 @@ Duración orientativa: 15 minutos y preguntas. **Cada persona explica su parte s
 
 1. Rellenar "Equipo de prácticas" en las tres hojas de `docs/mappings/`.
 2. Tener abiertos el terminal en `backend/`, VS Code con el proyecto, Swagger (`/docs`) y las hojas de mapping.
-3. Comprobar que la caché de geocodificación está subida (`data/cache/geocode_web.json`): sin ella cada
-   búsqueda abre la web con Selenium y tarda unos segundos.
+3. Tener conexión a Internet y Chrome instalado: cada carga geocodifica con Selenium (unos segundos por búsqueda).
 4. Tener abierto un visor de SQLite (DB Browser for SQLite o una extensión de VS Code) con
    `docs/consultas_demo.sql`.
 
@@ -57,8 +56,8 @@ python -m app.cli cargar catalunya  ..\data\demo\catalunya.xml
 python -m app.cli cargar valenciana ..\data\demo\valenciana.csv
 ```
 
-Para enseñar Selenium en directo, quitar `GEOCODIFICACION_ACTIVA=false` y cargar un fichero cuyas
-direcciones no estén en la caché: con `GEOCODIFICADOR_HEADLESS=false` se verá el navegador trabajar (unos segundos por entidad).
+Para enseñar Selenium en directo, quitar `GEOCODIFICACION_ACTIVA=false` y marcar «Ver el navegador» en el
+formulario de carga: se verá el navegador trabajar (unos segundos por entidad).
 
 `python -m app.cli reiniciar` carga ahora los datasets de `data/demo/` (los completos siguen en `data/raw/`).
 
@@ -119,7 +118,7 @@ python -m app.lanzador        # web (8000), búsqueda (8001), carga (8002), conv
 | 2 | Comunitat Valenciana | Hoja de mapping CV; ámbito por sector y excepciones por tipo de centro; conversión UTM → WGS84; CP por geocodificación inversa | `mapping_CV.docx`, `aplicacion/extractores/valenciana.py` |
 | 3 | Catalunya | Hoja de mapping CAT; textos sin espacios; municipios con la tabla del INE; email y web sin puntos; CP `00800` | `mapping_CAT.docx`, `aplicacion/extractores/catalunya.py` |
 | 4 | Canarias | Hoja de mapping CAN; ámbito por área y subárea; fusión de duplicados; direcciones repetidas; provincia `_U` | `mapping_CAN.docx`, `aplicacion/extractores/canarias.py` |
-| 5 | Calidad, geocodificación y tests | Severidades e informe que cuadra; geocodificador con caché y descarte de falsos positivos; `python -m pytest -v` | `dominio/normalizacion.py`, `backend/app/servicios/conversor/geocodificador.py`, `tests/` |
+| 5 | Calidad, geocodificación y tests | Severidades e informe que cuadra; geocodificador con descarte de falsos positivos; `python -m pytest -v` | `dominio/normalizacion.py`, `backend/app/servicios/conversor/geocodificador.py`, `tests/` |
 
 ## Desarrollo
 
@@ -222,7 +221,7 @@ La separación de palabras es heurística y falla con las preposiciones ("Solid�
 Vienen en UTM ETRS89 huso 30 (EPSG:25830). Con `pyproj` se pasan a WGS84 (EPSG:4326). Si faltan, se toman del WKT, y se valida que caen dentro de la Comunitat.
 
 **¿Y las de Canarias y Catalunya?**
-Con Selenium sobre el visor de CartoCiudad (`backend/app/servicios/conversor/geocodificador.py`): primero la dirección y, si no se encuentra, el municipio (aviso de coordenada aproximada). Se descartan los resultados de otra provincia o de otro municipio. Las respuestas se guardan en `data/cache/geocode_web.json`, así que la recarga no abre el navegador ni necesita red.
+Con Selenium sobre el visor de CartoCiudad (`backend/app/servicios/conversor/geocodificador.py`): primero la dirección y, si no se encuentra, el municipio (aviso de coordenada aproximada). Se descartan los resultados de otra provincia o de otro municipio. No hay caché: cada carga consulta la web. Marcando «Ver el navegador» en el formulario de carga se ve trabajar.
 
 **¿De dónde sale el CP de CV si el origen no lo tiene?**
 De la geocodificación inversa de sus coordenadas. Se descarta si el CP es de otra provincia.
