@@ -16,30 +16,36 @@ function el(tag, className, text) {
 }
 
 function renderReports(reports) {
+  const texto = JSON.stringify(reports, null, 2);
   loadReport.innerHTML = "";
-  loadReport.appendChild(renderJson(reports));
+  loadReport.append(renderDescarga(texto), renderJson(texto));
   for (const report of reports) loadReport.appendChild(renderReport(report));
 }
 
-// Muestra la respuesta tal cual de la API y permite descargarla.
-function renderJson(reports) {
-  const texto = JSON.stringify(reports, null, 2);
-  const detalles = el("details", "upload");
-  detalles.appendChild(el("summary", null, "Ver JSON de la carga"));
-  const descargar = el("button", "btn btn--secondary", "Descargar JSON");
+// Botón visible para descargar el informe de la carga (la respuesta tal cual de la API) en JSON.
+function renderDescarga(texto) {
+  const acciones = el("div", "actions");
+  const descargar = el("button", "btn", "Descargar informe de carga (JSON)");
   descargar.type = "button";
   descargar.addEventListener("click", () => {
     const url = URL.createObjectURL(new Blob([texto], { type: "application/json" }));
     const enlace = el("a");
     enlace.href = url;
-    enlace.download = `carga-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    enlace.download = `informe-carga-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
     enlace.click();
     URL.revokeObjectURL(url);
   });
+  acciones.appendChild(descargar);
+  return acciones;
+}
+
+// Muestra la respuesta tal cual de la API.
+function renderJson(texto) {
+  const detalles = el("details", "upload");
+  detalles.appendChild(el("summary", null, "Ver JSON de la carga"));
   const pre = el("pre", null, texto);
   pre.style.cssText = "max-height:24rem;overflow:auto;white-space:pre-wrap";
-  detalles.append(el("div", "actions"), pre);
-  detalles.querySelector(".actions").appendChild(descargar);
+  detalles.appendChild(pre);
   return detalles;
 }
 
