@@ -142,10 +142,10 @@ class ScraperCartoCiudad:
                 return None
             antes = self._textos_globo()
             self._pulsar(d.find_element(By.ID, elegido["id"]))
-            punto = self._esperar_globo(antes, ESPERA_GLOBO)
+            # Municipio, CP, población...: el visor centra el mapa sin globo, así que no se espera
+            # por él: se pide la dirección del centro del mapa con la herramienta del propio visor.
+            punto = self._esperar_globo(antes, ESPERA_GLOBO) if elegido["tipo"] == "callejero" else None
             if punto is None:
-                # Municipio, CP, población...: el visor centra el mapa sin globo. Se pide la
-                # dirección del centro del mapa con la herramienta del propio visor.
                 punto = self._punto_central()
         except ErrorScraper:
             self._recuperar()
@@ -160,10 +160,15 @@ class ScraperCartoCiudad:
         """Vacía el buscador y cierra los globos de búsquedas anteriores."""
         from selenium.webdriver.common.by import By
 
+        from selenium.common.exceptions import StaleElementReferenceException
+
         d = self._driver
         for cerrar in d.find_elements(By.CSS_SELECTOR, ".m-popup .m-popup-closer"):
-            if cerrar.is_displayed():
-                self._pulsar(cerrar)
+            try:
+                if cerrar.is_displayed():
+                    self._pulsar(cerrar)
+            except StaleElementReferenceException:
+                pass  # el globo ya se ha cerrado solo
         self._pulsar(d.find_element(By.ID, self.LIMPIAR))
         d.find_element(By.ID, self.ENTRADA).clear()
 
@@ -190,9 +195,17 @@ class ScraperCartoCiudad:
         raise ErrorScraper(f"El visor de CartoCiudad no ha mostrado candidatos en {ESPERA_MAX:.0f} s")
 
     def _textos_globo(self) -> set[str]:
+        from selenium.common.exceptions import StaleElementReferenceException
         from selenium.webdriver.common.by import By
 
-        return {p.text for p in self._driver.find_elements(By.CSS_SELECTOR, ".m-popup") if p.is_displayed()}
+        textos = set()
+        for p in self._driver.find_elements(By.CSS_SELECTOR, ".m-popup"):
+            try:
+                if p.is_displayed():
+                    textos.add(p.text)
+            except StaleElementReferenceException:
+                pass  # globo que el visor está quitando mientras se mira
+        return textos
 
     def _esperar_globo(self, antes: set[str], segundos: float) -> tuple[float, float] | None:
         """(lat, lon) del globo nuevo que muestra el visor ('Lon: -16.40 / Lat: 28.47')."""
@@ -240,7 +253,9 @@ class ScraperCartoCiudad:
 
 
 ESPERA_GLOBO = 4.0  # segundos esperando el globo de un candidato con portal o calle
-ESTABLE = 1.2  # segundos que la lista de candidatos debe quedarse quieta para darla por buena
+# Segundos que la lista de candidatos debe quedarse quieta para darla por buena. Medido: el visor
+# la rellena de una vez (0,6-1,2 s tras teclear) y no vuelve a cambiarla.
+ESTABLE = 0.4
 # Etiquetas que el visor pone detrás de los candidatos que no son calles.
 ETIQUETAS_SIN_CALLE = {"municipio", "poblacion", "provincia", "comunidad autonoma", "toponimo"}
 
@@ -575,6 +590,9 @@ class Geocodificador:
             espera = INTERVALO - (time.monotonic() - self._ultima)
             if espera > 0:
                 time.sleep(espera)
+            # Se cuenta desde el inicio de la consulta: INTERVALO separa los inicios, sin sumar
+            # un segundo extra a cada consulta (que ya tarda más que eso).
+            self._ultima = time.monotonic()
             try:
                 return pedir()
             except ErrorScraper as e:
@@ -585,8 +603,6 @@ class Geocodificador:
                           "Se desactiva la geocodificación web hasta la próxima carga.", e)
                 self.activo = False
                 return None
-            finally:
-                self._ultima = time.monotonic()
 
     def ver_navegador(self, visible: bool) -> None:
         """Muestra u oculta la ventana del navegador (casilla del formulario de carga, para la demo).
