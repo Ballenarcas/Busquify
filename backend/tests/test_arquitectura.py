@@ -57,7 +57,7 @@ def test_cada_wrapper_sirve_su_dataset_como_json_paginado(modulo, fuente, ficher
     from app.servicios.wrappers import DATASETS
 
     destino = tmp_path / DATASETS[fuente]
-    destino.parent.mkdir(parents=True)
+    destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_bytes((FIXTURES / fichero).read_bytes())
     monkeypatch.setattr(get_settings(), "raw_data_dir", tmp_path)
 
