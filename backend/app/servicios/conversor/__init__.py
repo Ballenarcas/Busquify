@@ -28,7 +28,7 @@ def utm(x: float, y: float, huso: int = Query(30, ge=1, le=60)) -> dict[str, flo
     return {"latitud": punto[0], "longitud": punto[1]}
 
 
-@app.get("/coordenadas", summary="Dirección -> coordenadas (Selenium, con caché y validación)")
+@app.get("/coordenadas", summary="Dirección -> coordenadas (Selenium, con validación)")
 def coordenadas(
     calle: str | None = None,
     municipio: str | None = None,

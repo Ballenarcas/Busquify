@@ -5,13 +5,18 @@ Desde la carpeta backend/:
     python -m app.cli cargar <fuente> <fichero> Carga un fichero e imprime su informe (p. ej. los de data/pruebas/)
     python -m app.cli entrega [--zip M11-XX]    Ficheros de la entrega 1: por cada fuente, BD vacía + carga +
                                                 Informe_XXX.txt y Datos_XXX.txt/.xlsx en la carpeta entrega1/
+    python -m app.cli entrega --pdf M11-XX --salida ../entrega2
+                                                Entrega final: además, informe-carga-M11-XX.pdf con todas
+                                                las fuentes (aceptados, reparados, rechazados y estado de la BD)
+    python -m app.cli pdf <fichero.html> <fichero.pdf>
+                                                Pasa un HTML a PDF (la memoria: entrega2/informe.html)
     python -m app.cli exportar <fuente> <fichero> <carpeta>
                                                 Carga el fichero en una BD vacía nueva y escribe en <carpeta>
                                                 Informe_XXX.txt y Datos_XXX.txt (instrucciones PostDemo)
 
 Necesita los servicios en marcha (python -m app.lanzador): los wrappers sirven los datos y el
 conversor las coordenadas. Con GEOCODIFICACION_ACTIVA=false no se abre el navegador de Selenium
-(solo se usa la caché).
+(las entidades quedan sin las coordenadas y el CP que se obtienen de la web).
 """
 
 import argparse
@@ -27,7 +32,7 @@ from .infraestructura.persistencia import modelos  # noqa: F401 - registra las t
 from .infraestructura.persistencia.db import Base, SessionLocal, engine, migrate_schema
 from .servicios.wrappers import DATASETS
 from .config import BASE_DIR
-from .entrega import SIGLAS, comprimir, exportar as exportar_entrega
+from .entrega import SIGLAS, comprimir, exportar as exportar_entrega, html_a_pdf, html_informe_carga, leer_tablas
 
 
 
@@ -71,13 +76,15 @@ def cargar(fuente: str, fichero: Path) -> None:
         imprimir(composicion.cargar(sesion, fuente, fichero), detalle=True)
 
 
-def entrega(fuentes: list[str], salida: Path, zip_nombre: str | None) -> None:
+def entrega(fuentes: list[str], salida: Path, zip_nombre: str | None, grupo_pdf: str | None = None) -> None:
     """Para cada fuente: vacía el almacén, carga su dataset de data/demo/ y exporta informe y datos.
 
     Al terminar, el almacén contiene solo la última fuente: después, 'reiniciar' lo deja con las tres.
+    Con grupo_pdf se escribe además informe-carga-<grupo>.pdf con todas las fuentes (entrega final).
     """
     raw = get_settings().raw_data_dir
     generados: list[Path] = []
+    secciones = []  # (fuente, texto del informe, tablas tras su carga) para el PDF
     for fuente in fuentes:
         ruta = raw / DATASETS[fuente]
         if not ruta.is_file():
@@ -88,11 +95,18 @@ def entrega(fuentes: list[str], salida: Path, zip_nombre: str | None) -> None:
             informe = composicion.cargar(sesion, fuente, ruta)
             imprimir(informe, detalle=False)
             rutas = exportar_entrega(sesion, informe, salida)
+            if grupo_pdf:
+                secciones.append((fuente, rutas[0].read_text(encoding="utf-8"), leer_tablas(sesion)))
         generados += rutas
         print("    -> " + ", ".join(r.name for r in rutas))
     if zip_nombre and generados:
         destino = comprimir(generados, salida / f"{Path(zip_nombre).stem}.zip")
         print(f"\nZip: {destino}")
+    if grupo_pdf and secciones:
+        titulo = f"Informe de carga - grupo {grupo_pdf}"
+        destino = html_a_pdf(html_informe_carga(secciones, titulo), salida / f"informe-carga-{grupo_pdf}.pdf",
+                             horizontal=True)
+        print(f"\nPDF: {destino}")
     print(f"\nFicheros en {salida.resolve()}")
     print("El almacén ha quedado solo con la última fuente: 'python -m app.cli reiniciar' lo recarga con las tres.")
 
@@ -110,6 +124,11 @@ def main() -> None:
     p.add_argument("--fuentes", nargs="+", choices=list(SIGLAS), default=["valenciana", "canarias", "catalunya"])
     p.add_argument("--salida", type=Path, default=BASE_DIR / "entrega1", help="carpeta de salida")
     p.add_argument("--zip", dest="zip_nombre", metavar="NOMBRE", help="crea también NOMBRE.zip (p. ej. M11-03)")
+    p.add_argument("--pdf", dest="grupo_pdf", metavar="GRUPO",
+                   help="crea también informe-carga-GRUPO.pdf con todas las fuentes (entrega final)")
+    p = sub.add_parser("pdf", help="pasa un HTML a PDF (la memoria de la entrega)")
+    p.add_argument("html", type=Path)
+    p.add_argument("pdf", type=Path)
     p = sub.add_parser("exportar", help="BD vacía + carga + Informe_XXX.txt y Datos_XXX.txt")
     p.add_argument("fuente", choices=FUENTES_SOPORTADAS)
     p.add_argument("fichero", type=Path)
@@ -121,7 +140,9 @@ def main() -> None:
     if args.orden == "reiniciar":
         reiniciar(args.detalle)
     elif args.orden == "entrega":
-        entrega(args.fuentes, args.salida, args.zip_nombre)
+        entrega(args.fuentes, args.salida, args.zip_nombre, args.grupo_pdf)
+    elif args.orden == "pdf":
+        print(html_a_pdf(args.html.read_text(encoding="utf-8"), args.pdf))
     elif args.orden == "exportar":
         from .interfaces.exportar import exportar
         imprimir(exportar(args.fuente, args.fichero, args.carpeta), detalle=False)

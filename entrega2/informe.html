@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- Memoria de la entrega final. Se pasa a PDF desde backend/ con:
+     python -m app.cli pdf ../entrega2/informe.html ../entrega2/informe-M11-XX.pdf
+     Lo marcado en amarillo (<mark>) son datos del grupo que hay que rellenar antes. -->
+<title>Busquify · Memoria de la entrega final</title>
+<style>
+  @page { size: A4; margin: 2cm 1.8cm; }
+  body { font-family: Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #111; }
+  h1 { font-size: 22pt; margin: 0 0 .2em; }
+  h2 { font-size: 15pt; margin-top: 1.6em; border-bottom: 1px solid #999; padding-bottom: .15em; break-after: avoid; }
+  h3 { font-size: 12pt; margin-top: 1.2em; break-after: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: .6em 0 1em; font-size: 9.5pt; break-inside: auto; }
+  th, td { border: 1px solid #999; padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: #e8e8e8; }
+  tr { break-inside: avoid; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 9pt; }
+  pre { background: #f3f3f3; border: 1px solid #ccc; padding: 8px 10px; white-space: pre-wrap; break-inside: avoid; }
+  pre.diagrama { white-space: pre; font-size: 8.5pt; }
+  mark { background: #fff36b; }
+  .portada { margin-bottom: 2em; }
+  .portada p { margin: .2em 0; }
+  .salto { break-before: page; }
+</style>
+</head>
+<body>
+
+<div class="portada">
+  <p>Integración e Interoperabilidad · Curso 2026-27</p>
+  <h1>Busquify</h1>
+  <p><b>Memoria de la entrega final</b></p>
+  <p>Grupo <mark>M11-XX</mark> · <mark>Fecha de entrega</mark></p>
+</div>
+
+<!-- ======================================================================= -->
+<h2>1. Identificador y componentes del grupo</h2>
+<table>
+  <tr><th style="width:35%">Identificador del grupo</th><td><mark>M11-XX</mark></td></tr>
+  <tr><th>Componente</th><td><mark>Nombre y apellidos</mark></td></tr>
+  <tr><th>Componente</th><td><mark>Nombre y apellidos</mark></td></tr>
+  <tr><th>Componente</th><td><mark>Nombre y apellidos</mark></td></tr>
+</table>
+
+<!-- ======================================================================= -->
+<h2>2. Arquitectura del proyecto desarrollado</h2>
+<p>Busquify integra en un único almacén las entidades de acción social que publican tres comunidades
+autónomas: Canarias (JSON), Catalunya (XML) y la Comunitat Valenciana (CSV). Sobre ese almacén ofrece
+un formulario de búsqueda con un mapa (el <i>mashup</i>) y un formulario de carga.</p>
+
+<p>La arquitectura sigue el diagrama del enunciado. Cada componente es un proceso independiente con su
+propio puerto y su API REST, como si estuviera desplegado en un servidor distinto. Son las cinco API que
+pide el enunciado (búsqueda, carga y un wrapper por fuente) más el conversor de coordenadas.</p>
+
+<pre class="diagrama">
+Navegador (web :8000)
+ ├─ Formulario de búsqueda + mapa ─JSON─▶ API de búsqueda :8001 ─lee─────▶ Almacén (SQLite)
+ └─ Formulario de carga ───────────JSON─▶ API de carga    :8002 ─escribe─▶ Almacén (SQLite)
+                                           │  extractores CAN, CAT y CV
+                                           ├─HTTP─▶ Wrapper_CAN :8101   JSON
+                                           ├─HTTP─▶ Wrapper_CAT :8102   XML → JSON
+                                           ├─HTTP─▶ Wrapper_CV  :8103   CSV → JSON
+                                           └─HTTP─▶ Conversor de coordenadas :8100
+                                                    Selenium (CartoCiudad, gps-coordinates.net)
+                                                    y pyproj (UTM → WGS84)
+</pre>
+
+<table>
+  <tr><th>Servicio</th><th>Puerto</th><th>Función</th></tr>
+  <tr><td>Web (front-end)</td><td>8000</td><td>Sirve las páginas estáticas: formulario de búsqueda con mapa y formulario de carga.</td></tr>
+  <tr><td>API de búsqueda</td><td>8001</td><td>Consultas sobre el almacén, con paginación, y en GeoJSON para el mapa. Solo lee.</td></tr>
+  <tr><td>API de carga</td><td>8002</td><td>Carga las fuentes seleccionadas o un fichero subido, borra el almacén y guarda el historial. Contiene los extractores.</td></tr>
+  <tr><td>Wrapper Canarias</td><td>8101</td><td>Lee el JSON de la fuente y lo sirve en JSON paginado.</td></tr>
+  <tr><td>Wrapper Catalunya</td><td>8102</td><td>Convierte el XML de la fuente a JSON.</td></tr>
+  <tr><td>Wrapper C. Valenciana</td><td>8103</td><td>Convierte el CSV de la fuente a JSON.</td></tr>
+  <tr><td>Conversor de coordenadas</td><td>8100</td><td>Dirección → coordenadas y coordenadas → código postal mediante <i>scraping</i> con Selenium; UTM → WGS84 con pyproj.</td></tr>
+</table>
+
+<h3>2.1 Flujo de una carga</h3>
+<ol>
+  <li>El usuario elige las fuentes en el formulario de carga y, si quiere, marca la casilla «Ver el
+      navegador mientras el scraper geolocaliza».</li>
+  <li>La API de carga pide los registros al <b>wrapper</b> de cada fuente. El wrapper solo hace la
+      transformación sintáctica: devuelve los mismos campos y valores del origen, en JSON. Si se ha subido
+      un fichero, la API se lo envía al wrapper (<code>POST /registros</code>), sin compartir disco.</li>
+  <li>El <b>extractor</b> de la fuente detecta duplicados y aplica el mapping al esquema global: valida
+      cada campo, repara lo que se puede corregir de forma segura y anota una incidencia (error,
+      reparado o aviso) por cada problema.</li>
+  <li>Cuando faltan coordenadas o código postal, el extractor llama al <b>conversor</b>. Este abre un
+      navegador con Selenium: escribe la dirección en el buscador del visor de CartoCiudad, elige el
+      candidato del municipio buscado y lee de la pantalla sus coordenadas. El código postal se obtiene
+      por geolocalización inversa en gps-coordinates.net: escribe la latitud y la longitud, pulsa
+      «Get Address» y lee la dirección. No hay caché: en cada carga se ve trabajar al scraper.</li>
+  <li>Las entidades válidas se guardan en el almacén y se devuelve un informe con los registros
+      correctos, reparados, erróneos y duplicados, que el formulario muestra y permite descargar en JSON.</li>
+</ol>
+
+<h3>2.2 Organización del código</h3>
+<p>El back-end sigue una arquitectura limpia (<i>clean architecture</i>) en capas, y las dependencias solo
+apuntan hacia dentro:</p>
+<table>
+  <tr><th>Capa</th><th>Carpeta</th><th>Contenido</th></tr>
+  <tr><td>Dominio</td><td><code>app/dominio/</code></td><td>Reglas sin tecnología: normalización y validación (CP, teléfonos, emails, URL, municipios del INE, los 12 ámbitos) e informe de carga.</td></tr>
+  <tr><td>Aplicación</td><td><code>app/aplicacion/</code></td><td>Puertos (interfaces), extractores con el mapping de cada fuente y casos de uso (cargar, borrar, buscar).</td></tr>
+  <tr><td>Infraestructura</td><td><code>app/infraestructura/</code></td><td>Implementación de los puertos: almacén con SQLAlchemy, clientes HTTP de los wrappers y del conversor, clasificador de ámbito con IA.</td></tr>
+  <tr><td>Interfaces</td><td><code>app/interfaces/</code>, <code>app/cli.py</code></td><td>Routers REST y línea de comandos.</td></tr>
+  <tr><td>Servicios</td><td><code>app/servicios/</code></td><td>Los procesos aparte del diagrama: wrappers y conversor de coordenadas.</td></tr>
+</table>
+<p>Un test (<code>tests/test_arquitectura.py</code>) comprueba que el dominio y la aplicación no importan
+ninguna biblioteca de infraestructura (FastAPI, SQLAlchemy, httpx ni Selenium).</p>
+
+<h3>2.3 Almacén de datos</h3>
+<p>El modelo sigue el esquema global del enunciado: Provincia, Localidad y Entidad, más una tabla con el
+historial de cargas. Los códigos los genera el almacén. Cada entidad se identifica por su fuente y su
+identificador de origen, así que volver a cargar un fichero actualiza las filas sin duplicarlas. También
+se guarda el registro original, para poder revisar cualquier reparación.</p>
+
+<!-- ======================================================================= -->
+<h2>3. Tecnologías empleadas</h2>
+<table>
+  <tr><th style="width:32%">Componente</th><th>Tecnologías</th></tr>
+  <tr><td>API y wrappers</td><td>Python 3.11, FastAPI, Uvicorn, Pydantic</td></tr>
+  <tr><td>Almacén</td><td>SQLite (modo WAL, para que una carga no bloquee las búsquedas) con SQLAlchemy 2</td></tr>
+  <tr><td>Conversor de coordenadas</td><td>Selenium con Chrome o Edge (<i>scraping</i> del visor de CartoCiudad y de gps-coordinates.net); pyproj para UTM → WGS84</td></tr>
+  <tr><td>Comunicación entre servicios</td><td>HTTP/JSON con httpx</td></tr>
+  <tr><td>Clasificación del ámbito</td><td>API de Gemini, que elige uno de los 12 ámbitos para las entidades de Catalunya (la fuente no lo indica); resultados guardados en <code>data/cache/ambitos.json</code></td></tr>
+  <tr><td>Front-end</td><td>HTML, CSS y JavaScript sin frameworks; OpenLayers para el mapa</td></tr>
+  <tr><td>Informes de carga</td><td>Texto, Excel (openpyxl) y PDF impreso con el propio Chrome de Selenium</td></tr>
+  <tr><td>Pruebas</td><td>pytest (161 tests)</td></tr>
+</table>
+
+<!-- ======================================================================= -->
+<h2>4. Documentación de las API REST</h2>
+<p>Todas las API están hechas con FastAPI, que genera su especificación OpenAPI. La documentación
+interactiva (Swagger) de cada servicio está en la ruta <code>/docs</code>, donde se pueden probar todos los
+endpoints, y la especificación en JSON en <code>/openapi.json</code>.</p>
+<table>
+  <tr><th>API</th><th>Swagger</th><th>Endpoints</th></tr>
+  <tr><td>Búsqueda</td><td><code>http://<mark>IP</mark>:8001/docs</code></td><td>GET /api/search<br>GET /api/search/geojson<br>GET /api/health</td></tr>
+  <tr><td>Carga</td><td><code>http://<mark>IP</mark>:8002/docs</code></td><td>POST /api/load<br>DELETE /api/load<br>POST /api/load/{fuente}<br>GET /api/load/runs<br>GET /api/health</td></tr>
+  <tr><td>Wrapper CAN</td><td><code>http://<mark>IP</mark>:8101/docs</code></td><td>GET /registros<br>POST /registros</td></tr>
+  <tr><td>Wrapper CAT</td><td><code>http://<mark>IP</mark>:8102/docs</code></td><td>GET /registros<br>POST /registros</td></tr>
+  <tr><td>Wrapper CV</td><td><code>http://<mark>IP</mark>:8103/docs</code></td><td>GET /registros<br>POST /registros</td></tr>
+  <tr><td>Conversor</td><td><code>http://<mark>IP</mark>:8100/docs</code></td><td>GET /coordenadas<br>GET /codigo-postal<br>GET /utm<br>GET /buscar<br>PUT /navegador</td></tr>
+</table>
+
+<h3>4.1 API de búsqueda</h3>
+<p><code>GET /api/search</code> admite los filtros <code>q</code> (nombre), <code>localidad</code>,
+<code>provincia</code>, <code>ambito</code>, <code>codigo_postal</code>, <code>direccion</code>,
+<code>fuente</code> y <code>bbox</code> (área del mapa), y la paginación <code>page</code> y <code>size</code>.
+Localidad y provincia se comparan sin tildes ni mayúsculas. <code>GET /api/search/geojson</code> acepta
+los mismos filtros y devuelve una <i>FeatureCollection</i> con las entidades que tienen coordenadas: es lo
+que pinta el mapa.</p>
+
+<h3>4.2 API de carga</h3>
+<p><code>POST /api/load</code> recibe las fuentes que se quieren cargar y si se debe mostrar el navegador
+del scraper:</p>
+<pre>{"fuentes": ["catalunya", "valenciana", "canarias"], "ver_navegador": true}</pre>
+<p>Devuelve un informe por fuente con <code>total</code>, <code>correctos</code>, <code>reparados</code>,
+<code>erroneos</code>, <code>duplicados</code> e <code>incidencias</code>. Cada incidencia indica el
+registro, el campo, la severidad (<code>error</code>, <code>reparado</code> o <code>aviso</code>) y el
+motivo. Siempre se cumple total = correctos + erróneos + duplicados.
+<code>POST /api/load/{fuente}</code> hace lo mismo con un fichero subido (multipart),
+<code>DELETE /api/load</code> vacía el almacén y <code>GET /api/load/runs</code> devuelve el historial.</p>
+
+<h3>4.3 Wrappers</h3>
+<p><code>GET /registros</code> devuelve el dataset de la fuente en JSON, paginado con <code>offset</code> y
+<code>limit</code>. <code>POST /registros</code> recibe un fichero de la fuente y devuelve sus registros
+en JSON.</p>
+
+<h3>4.4 Conversor de coordenadas</h3>
+<p><code>GET /coordenadas</code> recibe calle, municipio, CP y provincia y devuelve las coordenadas y el
+CP, comprobando que el resultado es de esa provincia. <code>GET /codigo-postal</code> hace la búsqueda
+inversa (coordenadas → CP). <code>GET /utm</code> pasa coordenadas UTM ETRS89 a WGS84.
+<code>GET /buscar</code> geocodifica un texto libre. <code>PUT /navegador</code> muestra u oculta la ventana
+del navegador del scraper.</p>
+
+<!-- ======================================================================= -->
+<h2>5. Principales problemas encontrados y soluciones</h2>
+<table>
+  <tr><th style="width:45%">Problema</th><th>Solución</th></tr>
+  <tr><td>Catalunya: los textos llegan sin espacios («SantCugatdelVallès») y los emails y webs sin puntos («gmailcom»).</td>
+      <td>El municipio se busca en la tabla del INE ignorando espacios, lo que da el nombre oficial exacto. En el resto de textos se separan las palabras con una heurística y se marca como aviso. Los dominios conocidos (gmail, hotmail, .cat, .org) recuperan su punto.</td></tr>
+  <tr><td>Canarias: la misma entidad aparece varias veces, una por cada subárea en la que está inscrita.</td>
+      <td>Los registros con el mismo número se fusionan en una sola entidad y se cuentan como duplicados en el informe.</td></tr>
+  <tr><td>Canarias: el código de municipio no es el del INE y hay provincias desconocidas («_U»).</td>
+      <td>La localidad y la provincia se resuelven por nombre y por código postal. «_U» se interpreta como dato ausente.</td></tr>
+  <tr><td>C. Valenciana: coordenadas en UTM y sin código postal.</td>
+      <td>Las coordenadas se pasan a WGS84 con pyproj y el código postal se obtiene por geolocalización inversa en gps-coordinates.net.</td></tr>
+  <tr><td>C. Valenciana: emails de relleno (zero@gva.es), teléfonos inválidos y emails con coma.</td>
+      <td>Se descartan los valores de relleno, se validan los teléfonos españoles y se cambia la coma por un punto, anotando cada reparación.</td></tr>
+  <tr><td>El visor de CartoCiudad no muestra el código postal ni tiene búsqueda inversa.</td>
+      <td>Se combinan dos webs: CartoCiudad da las coordenadas de la calle y gps-coordinates.net el CP de esas coordenadas.</td></tr>
+  <tr><td>El <i>scraping</i> a veces devuelve otra calle, otro municipio o un resultado fuera de España.</td>
+      <td>Antes de aceptar un resultado se comprueba que la calle coincide, que el municipio es el del registro (o está a menos de 3 km de su centro) y que el CP es de la provincia esperada. Se prueban varias búsquedas, de la más precisa a la menos.</td></tr>
+  <tr><td>El <i>scraping</i> era muy lento: entre 37 y 40 segundos por registro que no se encontraba.</td>
+      <td>Se midió dónde se perdía el tiempo y se quitaron las esperas en las que no pasaba nada (una pausa de 1 s que se sumaba a cada búsqueda, 4 s esperando una ventana que el visor no muestra para municipios y 1,2 s de espera a que la lista de resultados se quedara quieta). Ahora tarda la mitad y el navegador sigue haciendo lo mismo.</td></tr>
+  <tr><td>Al ir más rápido, el scraper fallaba a veces al leer una ventana del mapa que el visor estaba cerrando en ese momento.</td>
+      <td>Las ventanas que desaparecen mientras se leen se ignoran en lugar de interrumpir la búsqueda.</td></tr>
+  <tr><td>Catalunya no indica el ámbito de la entidad.</td>
+      <td>Se clasifica con un modelo de IA que solo puede elegir entre los 12 valores de la enumeración; la respuesta se valida y se guarda para no volver a preguntar.</td></tr>
+  <tr><td>Una carga larga bloqueaba las búsquedas.</td>
+      <td>La base de datos funciona en modo WAL, que permite leer mientras se escribe.</td></tr>
+</table>
+
+<!-- ======================================================================= -->
+<h2>6. Posibles mejoras</h2>
+<ul>
+  <li>Pasar el almacén a PostgreSQL con PostGIS para hacer búsquedas por distancia y admitir más usuarios a la vez.</li>
+  <li>Sustituir el <i>scraping</i> por un servicio de geocodificación con API oficial cuando esté disponible: es más rápido y no depende del diseño de la página.</li>
+  <li>Ejecutar las cargas en segundo plano y mostrar el progreso en el formulario en lugar de esperar a que termine la petición.</li>
+  <li>Guardar el informe completo de cada carga para poder descargarlo también desde el historial.</li>
+  <li>Añadir una pantalla para revisar y corregir a mano los registros marcados como aviso.</li>
+  <li>Añadir autenticación al formulario y a la API de carga, que ahora puede usar cualquiera con acceso a la máquina.</li>
+  <li>Empaquetar los servicios en contenedores para simplificar el despliegue.</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h2>7. Reparto de tareas</h2>
+<p>Las decisiones de diseño (esquema global, mappings y arquitectura) se tomaron en común, y cada parte se
+revisó entre todos antes de integrarla. Todos los miembros conocen el funcionamiento del sistema completo.</p>
+<table>
+  <tr><th style="width:30%">Componente</th><th>Tareas principales</th></tr>
+  <tr><td><mark>Nombre</mark></td><td><mark>Por ejemplo: wrapper y extractor de Canarias, API de búsqueda</mark></td></tr>
+  <tr><td><mark>Nombre</mark></td><td><mark>Por ejemplo: wrapper y extractor de Catalunya, conversor de coordenadas</mark></td></tr>
+  <tr><td><mark>Nombre</mark></td><td><mark>Por ejemplo: wrapper y extractor de la C. Valenciana, front-end y mapa</mark></td></tr>
+</table>
+
+<!-- ======================================================================= -->
+<h2 class="salto">8. Manual de usuario: cómo arrancar el proyecto</h2>
+
+<h3>8.1 Requisitos</h3>
+<ul>
+  <li>Python 3.11 o superior.</li>
+  <li>Google Chrome (o Microsoft Edge con <code>GEOCODIFICADOR_NAVEGADOR=edge</code>). Selenium descarga
+      solo el driver del navegador la primera vez.</li>
+  <li>Conexión a Internet, para el <i>scraping</i> de CartoCiudad y gps-coordinates.net.</li>
+  <li>Opcional: una clave de Gemini (<code>GEMINI_API_KEY</code>) para clasificar el ámbito de Catalunya. Sin
+      ella se asigna un ámbito por defecto.</li>
+</ul>
+
+<h3>8.2 Instalación</h3>
+<p>Desde la carpeta del proyecto:</p>
+<pre>python -m venv .venv
+.venv\Scripts\activate            (Linux: source .venv/bin/activate)
+pip install -r backend/requirements.txt
+copy .env.example .env            (opcional: configuración; Linux: cp .env.example .env)</pre>
+
+<h3>8.3 Arranque</h3>
+<pre>cd backend
+python -m app.lanzador</pre>
+<p>Arranca los siete servicios, cada uno en su proceso. En Windows también se puede hacer doble clic en
+<code>iniciar.bat</code>, que crea el entorno, instala las dependencias y abre el formulario de carga.
+<b>Ctrl+C</b> los para todos.</p>
+<p>En la máquina virtual, para que los servicios sean accesibles desde fuera, se arranca con
+<code>HOST=0.0.0.0</code> (en el fichero <code>.env</code> o como variable de entorno).</p>
+<table>
+  <tr><th style="width:35%">Máquina virtual</th><td><mark>Nombre o IP</mark></td></tr>
+  <tr><th>Usuario</th><td><mark>Usuario</mark></td></tr>
+  <tr><th>Contraseña</th><td><mark>Contraseña</mark></td></tr>
+</table>
+
+<table>
+  <tr><th>Página</th><th>Dirección</th></tr>
+  <tr><td>Búsqueda y mapa</td><td><code>http://<mark>IP</mark>:8000</code></td></tr>
+  <tr><td>Formulario de carga</td><td><code>http://<mark>IP</mark>:8000/load.html</code></td></tr>
+  <tr><td>Swagger de cada API</td><td><code>http://<mark>IP</mark>:8001/docs</code> … <code>:8103/docs</code> (ver apartado 4)</td></tr>
+</table>
+
+<h3>8.4 Cargar datos</h3>
+<ol>
+  <li>Abrir el formulario de carga, marcar las fuentes (o «Seleccionar todas») y pulsar <b>Cargar</b>.</li>
+  <li>Para <b>ver el scraper</b> buscando en CartoCiudad y en la web de geolocalización inversa, marcar antes
+      la casilla «Ver el navegador mientras el scraper geolocaliza»: se abren las ventanas de Chrome y se ve
+      cómo escribe cada dirección y lee el resultado.</li>
+  <li>Al terminar se muestran los totales y las incidencias de cada fuente. El botón <b>Descargar informe de
+      carga (JSON)</b> guarda el informe completo.</li>
+  <li>«Cargar un fichero nuevo de una fuente» permite subir otro fichero CSV, XML o JSON.
+      «Borrar almacén de datos» lo vacía todo.</li>
+</ol>
+
+<h3>8.5 Buscar</h3>
+<p>En la página principal se rellenan los criterios (localidad, código postal, provincia, ámbito,
+nombre o fuente) y se pulsa <b>Buscar entidades</b>. Los resultados aparecen en la lista y en el mapa; al pulsar un punto del mapa se ven
+los datos de la entidad.</p>
+
+<h3>8.6 Generar el informe de carga en PDF</h3>
+<p>Con los servicios en marcha, se copian los ficheros de la demo en <code>data/demo/</code> con los
+nombres <code>canarias.json</code>, <code>catalunya.xml</code> y <code>valenciana.csv</code>, y desde
+<code>backend/</code>:</p>
+<pre>python -m app.cli entrega --pdf M11-XX --salida ../entrega2</pre>
+<p>Para cada fuente vacía el almacén, la carga y escribe en <code>entrega2/</code> el fichero
+<code>informe-carga-M11-XX.pdf</code>, con los registros aceptados, reparados y rechazados y el estado de
+la base de datos (tablas Provincia, Localidad y Entidad) tras la carga de cada fuente. También deja los
+<code>Informe_XXX.txt</code> y <code>Datos_XXX.txt</code> de cada fuente. Al terminar, el almacén queda solo
+con la última fuente: <code>python -m app.cli reiniciar</code> lo vuelve a cargar con las tres.</p>
+
+<h3>8.7 Pruebas</h3>
+<pre>python -m pytest</pre>
+
+</body>
+</html>

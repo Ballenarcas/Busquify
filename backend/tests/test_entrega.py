@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.entrega import exportar, separar_error_accion
+from app.entrega import exportar, html_informe_carga, separar_error_accion
 from app.composicion import cargar as run_pipeline
 from app.dominio.informe import Incidencia
 from conftest import FIXTURES
@@ -57,3 +57,13 @@ def test_xlsx_con_una_hoja_por_tabla(sesion, tmp_path) -> None:
 ])
 def test_separar_error_accion(mensaje, error, accion) -> None:
     assert separar_error_accion(Incidencia(mensaje=mensaje, severidad="reparado", campo="x")) == (error, accion)
+
+
+def test_html_del_informe_de_carga_tiene_informe_y_estado_de_la_bd() -> None:
+    """informe-carga-XXX.pdf: por fuente, su informe y las tablas del almacén, con el texto escapado."""
+    tablas = {"Provincia": [("46", "València")], "Localidad": [("46250", "València", "46")], "Entidad": []}
+    html = html_informe_carga([("valenciana", "iii) REGISTROS RECHAZADOS <ninguno> & fin", tablas)], "Grupo M11-01")
+    assert "Comunitat Valenciana (CV)" in html
+    assert "&lt;ninguno&gt; &amp; fin" in html and "<ninguno>" not in html
+    assert "Tabla Provincia</b> (1 filas)" in html and "<td>València</td>" in html
+    assert "Tabla Entidad</b> (0 filas)" in html

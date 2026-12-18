@@ -230,6 +230,83 @@ def exportar(session: Session, informe: PipelineReport, salida: Path) -> list[Pa
     return rutas
 
 
+# ---------------------------------------------------------------------------
+# informe-carga-XXX.pdf (entrega final) y paso de HTML a PDF
+# ---------------------------------------------------------------------------
+ESTILO_PDF = """
+  body { font-family: Arial, sans-serif; font-size: 9pt; color: #111; }
+  h1 { font-size: 16pt; } h2 { font-size: 13pt; break-before: page; } h2:first-of-type { break-before: auto; } h3 { font-size: 11pt; margin-top: 1.4em; }
+  pre { font-size: 9pt; white-space: pre-wrap; }
+  table { border-collapse: collapse; width: 100%; font-size: 7pt; margin-bottom: 1em; }
+  th, td { border: 1px solid #999; padding: 2px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #e6e6e6; }
+"""
+
+
+def html_informe_carga(secciones: list[tuple[str, str, dict[str, list[tuple[Any, ...]]]]], titulo: str) -> str:
+    """HTML del informe de carga. Cada sección es (fuente, texto de Informe_XXX.txt, tablas del almacén
+    tras cargar esa fuente): primero los registros aceptados, reparados y rechazados, y después el
+    estado de la base de datos (tablas Provincia, Localidad y Entidad)."""
+    from html import escape
+
+    partes = [f"<h1>{escape(titulo)}</h1>",
+              f"<p>Generado el {datetime.now():%d/%m/%Y %H:%M}. Cada fuente se carga sobre una base de datos vacía.</p>"]
+    for fuente, informe, tablas in secciones:
+        sigla = SIGLAS.get(fuente, fuente.upper())
+        partes += [f"<h2>{escape(NOMBRES.get(fuente, fuente))} ({sigla})</h2>",
+                   "<h3>Informe de carga: registros aceptados, reparados y rechazados</h3>",
+                   f"<pre>{escape(informe)}</pre>",
+                   "<h3>Estado de la base de datos tras la carga</h3>"]
+        for tabla, filas in tablas.items():
+            cabecera = "".join(f"<th>{escape(c)}</th>" for c in COLUMNAS[tabla])
+            cuerpo = "".join("<tr>" + "".join(f"<td>{escape(_celda(v))}</td>" for v in fila) + "</tr>" for fila in filas)
+            partes.append(f"<p><b>Tabla {tabla}</b> ({len(filas)} filas)</p>"
+                          f"<table><thead><tr>{cabecera}</tr></thead><tbody>{cuerpo}</tbody></table>")
+    return (f"<!doctype html><html lang='es'><head><meta charset='utf-8'><title>{escape(titulo)}</title>"
+            f"<style>{ESTILO_PDF}</style></head><body>{''.join(partes)}</body></html>")
+
+
+def html_a_pdf(html: str, destino: Path, horizontal: bool = False) -> Path:
+    """Imprime un HTML a PDF con el mismo navegador del scraper (Selenium), sin dependencias nuevas."""
+    import base64
+    import tempfile
+
+    from selenium.common.exceptions import TimeoutException
+    from selenium.webdriver.common.print_page_options import PrintOptions
+    from selenium.webdriver.support.ui import WebDriverWait
+
+    from .config import get_settings
+    from .servicios.conversor.geocodificador import _crear_driver
+
+    with tempfile.TemporaryDirectory() as carpeta:
+        pagina = Path(carpeta) / "documento.html"
+        pagina.write_text(html, encoding="utf-8")
+        driver = _crear_driver(get_settings().geocodificador_navegador, headless=True)
+        try:
+            # A veces Chrome sigue en su página inicial (data:,) después de get() e imprimiría un PDF
+            # en blanco: se comprueba que el documento está cargado y, si no, se vuelve a abrir.
+            for _ in range(5):
+                driver.get(pagina.as_uri())
+                try:
+                    WebDriverWait(driver, 10).until(
+                        lambda d: d.current_url.startswith("file:")
+                        and d.execute_script("return document.readyState") == "complete")
+                    break
+                except TimeoutException:
+                    continue
+            else:
+                raise RuntimeError(f"El navegador no ha abierto {pagina} para imprimirlo")
+            opciones = PrintOptions()
+            opciones.orientation = "landscape" if horizontal else "portrait"
+            opciones.background = True
+            pdf = driver.print_page(opciones)
+        finally:
+            driver.quit()
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(base64.b64decode(pdf))
+    return destino
+
+
 def comprimir(rutas: list[Path], destino: Path) -> Path:
     with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
         for ruta in rutas:

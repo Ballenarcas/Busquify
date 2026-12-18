@@ -84,15 +84,19 @@ No hay caché: cada carga consulta la web, así que se ve trabajar al scraper. R
 
 Con `GEOCODIFICACION_ACTIVA=false` no se abre el navegador y las entidades quedan sin coordenadas ni CP obtenidos por la web.
 
-## Ficheros de la entrega 1 (Informe_XXX y Datos_XXX)
+## Ficheros de las entregas (Informe_XXX, Datos_XXX e informe-carga-XXX.pdf)
 
 ```powershell
 cd backend
 python -m app.cli entrega              # CV, CAN y CAT, cada una sobre una BD vacía
 python -m app.cli entrega --zip M11-XX # además comprime los ficheros en entrega1/M11-XX.zip
+python -m app.cli entrega --pdf M11-XX --salida ..\entrega2   # entrega final: informe-carga-M11-XX.pdf
+python -m app.cli pdf ..\entrega2\informe.html ..\entrega2\informe-M11-XX.pdf   # la memoria en PDF
 ```
 
-Para cada fuente vacía el almacén, carga su dataset de `data/raw/` y escribe en `entrega1/`:
+`--pdf` junta en un PDF, por cada fuente, los registros aceptados, reparados y rechazados y el estado de la base de datos tras su carga. Los PDF se imprimen con el mismo Chrome que usa el scraper. Para la demo, copia los ficheros que dé el profesor en `data/demo/` como `canarias.json`, `catalunya.xml` y `valenciana.csv`.
+
+Para cada fuente vacía el almacén, carga su dataset de `data/demo/` y escribe en la carpeta de salida (`entrega1/` por defecto):
 `Informe_XXX.txt` (registros correctos insertados, reparados con el error y la acción correctiva, rechazados con el error, repetidos y avisos) y `Datos_XXX.txt` / `Datos_XXX.xlsx` (tablas Provincia, Localidad y Entidad). Al terminar, el almacén solo tiene la última fuente: `python -m app.cli reiniciar` lo deja con las tres. El `.xlsx` necesita `openpyxl` (está en `requirements.txt`).
 
 ## Tests
@@ -127,7 +131,8 @@ Los esquemas inferidos de cada fuente están en `docs/esquemas/`, las hojas de m
 - [x] Extractores que cargan directamente el CSV/XML/JSON de su fuente, con validación, reparación, duplicados e informe que cuadra.
 - [x] Coordenadas y CP por geocodificación (scraping en cada carga, con casilla para ver el navegador).
 - [x] Tests con registros reales y erróneos (`backend/tests/`).
-- [ ] Entregable 2: formulario y API de carga y de búsqueda definitivos, mashup con el mapa.
+- [x] Entregable 2: formulario y API de carga y de búsqueda definitivos, mashup con el mapa.
+- [x] Entrega final: memoria (`entrega2/informe.html`) e informe de carga en PDF (`python -m app.cli entrega --pdf`).
 
 ## Notas
 
